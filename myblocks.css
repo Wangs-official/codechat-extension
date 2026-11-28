@@ -1,0 +1,511 @@
+/* ============================================================================
+   CodeChat · 我的积木 —— 主样式
+   配色：**跟随插件面板的浅色玻璃风**（popup / K4 面板 / 社区面板都是浅底），
+        绝不自成一套黑。有自定义背景图时按 data-bg-tone（JS 采样）自动切黑/白字。
+   二级菜单：与「协作者招聘 / 大家都来评」的子 tab 完全同款（.cm-myb-tab-bar）。
+   图标一律 SVG，禁止 emoji。
+   ============================================================================ */
+:root {
+    --myb-radius: 12px;
+    --myb-radius-sm: 8px;
+    --myb-accent: var(--theme-accent, #4a9eff);
+    --myb-accent-rgb: var(--theme-accent-rgb, 74, 158, 255);
+    --myb-text: #1f2937;
+    --myb-text-2: #4b5563;
+    --myb-muted: #8a93a3;
+    --myb-border: rgba(15, 23, 42, 0.10);
+    --myb-border-2: rgba(15, 23, 42, 0.20);
+    --myb-surface: rgba(255, 255, 255, 0.88);
+    --myb-surface-2: rgba(255, 255, 255, 0.60);
+    --myb-surface-3: rgba(241, 245, 249, 0.92);
+    --myb-thumb-bg: #f7f9fc;
+    --myb-warn: #d98b16;
+    --myb-danger: #e5484d;
+    --myb-ok: #1a9e57;
+}
+
+/* ---------- 基础 ---------- */
+.myb-root,
+.myb-panel {
+    color: var(--myb-text);
+    font: 13px/1.6 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+.myb-main { max-width: none; }
+
+/* ---------- 二级菜单（与招聘/评价栏同款） ---------- */
+.cm-myb-tab-bar {
+    display: flex;
+    border-bottom: 1px solid #e8eaed;
+    flex-shrink: 0;
+    margin-bottom: 10px;
+}
+
+.cm-myb-tab {
+    flex: 1;
+    padding: 6px 4px;
+    text-align: center;
+    font-size: 11.52px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    color: #888;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+.cm-myb-tab:hover { color: #555; }
+.cm-myb-tab.cm-myb-tab-active {
+    border-bottom-color: var(--myb-accent);
+    color: var(--myb-accent);
+    font-weight: 500;
+}
+
+/* ---------- 容量条 ---------- */
+.myb-quota {
+    background: var(--myb-surface);
+    border: 1px solid var(--myb-border);
+    border-radius: var(--myb-radius);
+    padding: 12px 13px;
+    margin-bottom: 12px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+.myb-quota-head { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+.myb-quota-label { font-size: 12.5px; color: var(--myb-text-2); }
+.myb-quota-num { margin-left: auto; font-size: 12.5px; color: var(--myb-text); font-variant-numeric: tabular-nums; }
+.myb-quota-refresh { flex-shrink: 0; }
+
+.myb-bar {
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.08);
+    overflow: hidden;
+}
+
+.myb-bar-fill {
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(var(--myb-accent-rgb), 0.65), var(--myb-accent));
+    transition: width 0.35s ease, background 0.35s ease;
+}
+
+.myb-bar-fill.myb-bar-warn { background: linear-gradient(90deg, #e8a33a, var(--myb-warn)); }
+.myb-bar-fill.myb-bar-full { background: linear-gradient(90deg, #ef6b70, var(--myb-danger)); }
+.myb-quota-foot { margin-top: 6px; font-size: 11px; color: var(--myb-muted); }
+
+/* ---------- 卡片列表 ---------- */
+.myb-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+    gap: 12px;
+}
+
+.myb-card {
+    background: var(--myb-surface);
+    border: 1px solid var(--myb-border);
+    border-radius: var(--myb-radius);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    transition: border-color 0.16s, box-shadow 0.16s, transform 0.16s;
+}
+
+.myb-card:hover {
+    border-color: var(--myb-border-2);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10);
+    transform: translateY(-2px);
+}
+
+.myb-thumb {
+    position: relative;
+    height: 136px;
+    background: var(--myb-thumb-bg);
+    border-bottom: 1px solid var(--myb-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: zoom-in;
+}
+
+.myb-thumb .cm-block-wrap { margin: 0 !important; }
+
+.myb-thumb-zoom {
+    position: absolute;
+    right: 7px;
+    bottom: 7px;
+    width: 23px;
+    height: 23px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid var(--myb-border);
+    color: var(--myb-text-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 0.16s;
+}
+
+.myb-thumb:hover .myb-thumb-zoom { opacity: 1; }
+.myb-thumb-empty { color: var(--myb-muted); font-size: 11.5px; }
+
+.myb-card-body { padding: 10px 11px 11px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.myb-card-top { display: flex; align-items: center; gap: 7px; }
+
+.myb-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--myb-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+}
+
+.myb-badge {
+    flex-shrink: 0;
+    font-size: 10px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    color: #fff;
+    background: var(--myb-accent);
+    opacity: 0.88;
+}
+
+.myb-src { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--myb-muted); min-width: 0; }
+.myb-src-img { width: 18px; height: 18px; border-radius: 4px; object-fit: cover; flex-shrink: 0; background: var(--myb-surface-3); }
+.myb-src-avatar { border-radius: 50%; }
+.myb-src-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.myb-card-sub { font-size: 11px; color: var(--myb-muted); }
+.myb-actions { display: flex; align-items: center; gap: 6px; margin-top: 2px; flex-wrap: wrap; }
+
+/* ---------- 按钮 ---------- */
+.myb-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    color: var(--myb-text-2);
+    background: var(--myb-surface-3);
+    border: 1px solid var(--myb-border);
+    border-radius: var(--myb-radius-sm);
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+}
+
+.myb-btn:hover { color: var(--myb-text); border-color: var(--myb-border-2); background: #fff; }
+.myb-btn-primary { color: #fff; background: var(--myb-accent); border-color: transparent; }
+.myb-btn-primary:hover { color: #fff; background: var(--myb-accent); filter: brightness(1.06); }
+.myb-btn-icon { padding: 5px 7px; }
+.myb-btn-danger { color: var(--myb-danger); }
+.myb-btn-danger:hover { color: #fff; background: var(--myb-danger); border-color: transparent; }
+
+/* ---------- 空态 / 加载 ---------- */
+.myb-loading { padding: 24px 0; text-align: center; color: var(--myb-muted); font-size: 12.5px; }
+
+.myb-empty {
+    grid-column: 1 / -1;
+    padding: 38px 18px;
+    text-align: center;
+    color: var(--myb-muted);
+    border: 1px dashed var(--myb-border-2);
+    border-radius: var(--myb-radius);
+    background: var(--myb-surface-2);
+}
+
+.myb-empty svg { color: rgba(15, 23, 42, 0.16); margin-bottom: 7px; }
+.myb-empty-t { font-size: 13.5px; color: var(--myb-text-2); margin-bottom: 4px; }
+.myb-empty-s { font-size: 12px; color: var(--myb-muted); }
+
+/* ---------- 弹窗 ---------- */
+.myb-ov {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000;
+    background: rgba(15, 23, 42, 0.42);
+    backdrop-filter: blur(3px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.myb-modal {
+    width: 100%;
+    max-width: 460px;
+    max-height: 84vh;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid var(--myb-border-2);
+    border-radius: 14px;
+    box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+    color: var(--myb-text);
+    font: 13.5px/1.6 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    overflow: hidden;
+}
+
+.myb-modal-hd {
+    display: flex;
+    align-items: center;
+    padding: 12px 15px;
+    font-size: 13.5px;
+    font-weight: 600;
+    border-bottom: 1px solid var(--myb-border);
+}
+
+.myb-modal-x { margin-left: auto; cursor: pointer; color: var(--myb-muted); font-size: 19px; line-height: 1; }
+.myb-modal-x:hover { color: var(--myb-text); }
+.myb-modal-bd { padding: 15px; overflow-y: auto; }
+.myb-modal-ft { padding: 11px 15px; border-top: 1px solid var(--myb-border); display: flex; justify-content: flex-end; gap: 8px; }
+
+.myb-input {
+    width: 100%;
+    padding: 8px 11px;
+    font: inherit;
+    color: var(--myb-text);
+    background: #fff;
+    border: 1px solid var(--myb-border-2);
+    border-radius: var(--myb-radius-sm);
+    outline: none;
+}
+
+.myb-input:focus { border-color: var(--myb-accent); box-shadow: 0 0 0 3px rgba(var(--myb-accent-rgb), 0.16); }
+.myb-input-code { letter-spacing: 3px; text-transform: uppercase; font-weight: 600; }
+.myb-fld { display: flex; align-items: center; gap: 10px; margin-top: 11px; }
+.myb-fld > span { width: 62px; font-size: 12px; color: var(--myb-text-2); flex-shrink: 0; }
+.myb-hint { margin-top: 8px; font-size: 11.5px; color: var(--myb-muted); line-height: 1.55; }
+.myb-warn { font-size: 13px; color: var(--myb-text-2); line-height: 1.65; }
+
+.myb-share-out {
+    margin-top: 13px;
+    padding: 12px;
+    border: 1px solid rgba(var(--myb-accent-rgb), 0.28);
+    background: rgba(var(--myb-accent-rgb), 0.06);
+    border-radius: var(--myb-radius-sm);
+    text-align: center;
+}
+
+.myb-share-code {
+    font-size: 23px;
+    font-weight: 700;
+    letter-spacing: 5px;
+    color: var(--myb-accent);
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 9px;
+    user-select: all;
+}
+
+/* ---------- 选块弹窗列表 ---------- */
+.myb-pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 10px; max-height: 52vh; overflow-y: auto; }
+.myb-pick-list .myb-thumb { height: 100px; }
+
+/* ---------- 分享码页 ---------- */
+.myb-sec {
+    background: var(--myb-surface);
+    border: 1px solid var(--myb-border);
+    border-radius: var(--myb-radius);
+    padding: 13px;
+    margin-bottom: 12px;
+}
+
+.myb-sec-t { font-size: 13px; font-weight: 600; margin-bottom: 10px; color: var(--myb-text); }
+.myb-row { display: flex; gap: 8px; align-items: center; }
+
+/* ★ 2026-09-30（用户反馈 popup 分享码卡片重叠）：容器窄（popup ~330px）时
+   8 位码 + 名字 + 状态签 + 「x/x 人 · 剩 x 天」+ 删除按钮一行塞不下，
+   旧版 .myb-share-r flex-shrink:0 + meta nowrap 会把左列挤爆导致重叠。
+   修复：整行允许换行、左右两列都可收缩，meta 放到下一行独立成行更好读。 */
+.myb-share-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    row-gap: 6px;
+    flex-wrap: wrap;
+    padding: 10px 11px;
+    background: #fff;
+    border: 1px solid var(--myb-border);
+    border-radius: var(--myb-radius-sm);
+    margin-bottom: 7px;
+}
+
+.myb-share-l { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 150px; }
+.myb-share-c { font-size: 14.5px; font-weight: 700; letter-spacing: 2.5px; color: var(--myb-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.myb-share-n { font-size: 11.5px; color: var(--myb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.myb-share-r { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; row-gap: 4px; }
+.myb-share-meta { font-size: 11px; color: var(--myb-muted); white-space: nowrap; }
+/* meta 太长时单独占一整行（右侧对齐），避免和状态签/按钮挤在一起 */
+.myb-share-r .myb-share-meta { flex: 0 1 100%; text-align: right; }
+
+.myb-tag { font-size: 10.5px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.myb-tag-on { color: #0f7a43; background: rgba(26, 158, 87, 0.14); }
+.myb-tag-off { color: var(--myb-muted); background: rgba(15, 23, 42, 0.06); }
+
+/* ---------- ★ 2026-09-30：开源积木子页（第二菜单第三项，三端共用） ----------
+   2026-09-30 晚改版（用户反馈）：去掉筛选条；卡片=积木预览图+标题+作者+数据，
+   双列网格（.myb-panel .myb-list 的单列强制不适用本视图），布局与「我的积木」卡同款。 */
+.myb-osb-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+    gap: 9px;
+}
+.myb-osb-card { margin-bottom: 0; }
+.myb-osb-thumb { height: 84px; border-bottom: 1px solid var(--myb-border); }
+/* ★ 2026-10-27：作品/背包来源帖封面图（fill 缩略区，防 CDN 防盗链已用 no-referrer） */
+.myb-osb-thumb .myb-osb-cov { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--myb-surface-3); }
+.myb-osb-card .myb-card-body { padding: 8px 9px 9px; gap: 4px; }
+.myb-osb-i { font-size: 11px; color: var(--myb-muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.myb-osb-m { display: flex; align-items: center; gap: 6px; margin-top: 2px; min-width: 0; }
+.myb-osb-a { font-size: 11px; color: var(--myb-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.myb-osb-st { font-size: 10px; color: var(--myb-muted); white-space: nowrap; flex-shrink: 0; }
+.myb-osb-more-row { display: flex; justify-content: center; padding: 8px 0 4px; }
+
+/* ---------- 气泡：直接用插件同款的 .cm-bubble（popup 里没有 chat.css 时的兜底） ---------- */
+.cm-bubble {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    color: #fff;
+    padding: 10px 24px;
+    border-radius: 24px;
+    font-size: 13.6px;
+    z-index: 2147483600;
+    pointer-events: none;
+    white-space: nowrap;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+/* ---------- 面板模式 ---------- */
+.myb-panel { padding: 0; }
+.myb-panel .myb-list { grid-template-columns: 1fr; gap: 10px; }
+.myb-panel .myb-quota { padding: 10px 11px; margin-bottom: 10px; }
+.myb-panel .myb-thumb { height: 106px; }
+.myb-panel .myb-sec { padding: 11px; }
+
+/* ---------- 自定义背景图模式：透明 + 自动黑/白 ---------- */
+#cm-chat-window[data-custom-bg="1"] #k4-myb-panel .myb-quota,
+#cm-chat-window[data-custom-bg="1"] #k4-myb-panel .myb-card,
+#cm-chat-window[data-custom-bg="1"] #cm-myb-panel .myb-quota,
+#cm-chat-window[data-custom-bg="1"] #cm-myb-panel .myb-card,
+#cm-chat-window[data-custom-bg="1"] #cm-myb-panel .myb-sec,
+#cm-chat-window[data-custom-bg="1"] #k4-myb-panel .myb-sec {
+    background: rgba(255, 255, 255, 0.34) !important;
+    border-color: rgba(255, 255, 255, 0.36) !important;
+    box-shadow: none !important;
+}
+
+#cm-chat-window[data-custom-bg="1"] #k4-myb-panel .myb-empty,
+#cm-chat-window[data-custom-bg="1"] #cm-myb-panel .myb-empty,
+#cm-chat-window[data-custom-bg="1"] #k4-myb-panel .myb-share-row,
+#cm-chat-window[data-custom-bg="1"] #cm-myb-panel .myb-share-row {
+    background: rgba(255, 255, 255, 0.20) !important;
+    border-color: rgba(255, 255, 255, 0.28) !important;
+}
+
+#cm-chat-window[data-custom-bg="1"] #k4-myb-panel .myb-thumb,
+#cm-chat-window[data-custom-bg="1"] #cm-myb-panel .myb-thumb {
+    background: rgba(255, 255, 255, 0.5) !important;
+    border-color: rgba(255, 255, 255, 0.3) !important;
+}
+
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #k4-myb-panel,
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] #cm-myb-panel {
+    --myb-text: #eef2f6;
+    --myb-text-2: #cfd6de;
+    --myb-muted: rgba(255, 255, 255, 0.62);
+    --myb-border: rgba(255, 255, 255, 0.20);
+    --myb-border-2: rgba(255, 255, 255, 0.30);
+    --myb-surface: rgba(255, 255, 255, 0.14);
+    --myb-surface-2: rgba(255, 255, 255, 0.08);
+    --myb-surface-3: rgba(255, 255, 255, 0.16);
+    --myb-thumb-bg: rgba(255, 255, 255, 0.5);
+}
+
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .cm-myb-tab:not(.cm-myb-tab-active) { color: rgba(255, 255, 255, 0.72); }
+#cm-chat-window[data-custom-bg="1"] .cm-myb-tab-bar { border-bottom-color: rgba(255, 255, 255, 0.16); }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="light"] .cm-myb-tab-bar { border-bottom-color: rgba(15, 23, 42, 0.10); }
+#cm-chat-window[data-custom-bg="1"][data-bg-tone="dark"] .myb-empty svg { color: rgba(255, 255, 255, 0.3); }
+
+/* ---------- 弹窗（popup）内的积木栏 ---------- */
+.pp-list[data-pp-body="myb"] { padding: 8px; }
+.pp-list[data-pp-body="myb"] .myb-quota { padding: 9px 10px; }
+.pp-list[data-pp-body="myb"] .myb-thumb { height: 94px; }
+.pp-list[data-pp-body="myb"] .myb-card-body { padding: 8px 9px 9px; }
+.pp-list[data-pp-body="myb"] .myb-actions .myb-btn span { display: none; }
+.pp-list[data-pp-body="myb"] .myb-actions .myb-btn { padding: 5px 7px; }
+
+/* ---------- K4「完成添加」对话框 / 拖动提示 ---------- */
+.ccm-lb { font-size: 12.5px; color: var(--myb-text-2); margin-bottom: 6px; }
+
+.ccm-opt {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 11px;
+    margin-bottom: 6px;
+    border: 1px solid var(--myb-border);
+    border-radius: var(--myb-radius-sm);
+    background: var(--myb-surface-3);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.ccm-opt:hover { border-color: var(--myb-border-2); background: #fff; }
+.ccm-opt input { margin-top: 2px; accent-color: var(--myb-accent); flex-shrink: 0; }
+.ccm-opt-t { font-size: 12.5px; color: var(--myb-text); line-height: 1.45; }
+.ccm-opt-s { display: block; font-size: 11px; color: var(--myb-muted); }
+.ccm-opt-dis { opacity: 0.55; cursor: not-allowed; }
+.ccm-hint { margin-top: 9px; font-size: 11px; color: var(--myb-muted); line-height: 1.55; }
+
+.ccm-drag {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 11px;
+    margin-bottom: 11px;
+    border: 1px dashed rgba(var(--myb-accent-rgb), 0.45);
+    background: rgba(var(--myb-accent-rgb), 0.07);
+    border-radius: var(--myb-radius-sm);
+    flex-wrap: wrap;
+}
+
+.ccm-drag-t { font-size: 12.5px; color: var(--myb-accent); font-weight: 600; }
+.ccm-drag-s { font-size: 11px; color: var(--myb-muted); flex: 1; min-width: 140px; line-height: 1.5; }
+
+@media (max-width: 720px) {
+    .myb-list { grid-template-columns: 1fr; }
+}
+
+/* 二级菜单要像「协作者招聘」那样贴满整宽：面板本体不留内边距，内边距给内容视图
+   ★ 2026-10-01（用户反馈）：osb 视图（9-30 新增）漏加本规则 → 卡片贴窗口边缘 */
+.myb-panel .myb-view-blocks,
+.myb-panel .myb-view-share,
+.myb-panel .myb-view-osb { padding: 10px 12px 12px; }
+.pp-list[data-pp-body="myb"] .myb-view-blocks,
+.pp-list[data-pp-body="myb"] .myb-view-share,
+.pp-list[data-pp-body="myb"] .myb-view-osb { padding: 8px; }
+/* ---------- 面板内积木 UI：补作用域盒模型 + 禁止横向溢出（用户报「按钮突出去了/出横向滚动条」） ---------- */
+.myb-root, .myb-root *, .myb-panel, .myb-panel *, .myb-panel-host, .myb-panel-host *,
+.cm-myb-tab-bar, .cm-myb-tab-bar *, .myb-ov, .myb-ov * { box-sizing: border-box; }
+
+#k4-myb-panel, #cm-myb-panel, .pp-list[data-pp-body="myb"] { overflow-x: hidden; }
+
+.myb-root, .myb-panel, .myb-panel .myb-view-blocks, .myb-panel .myb-view-share, .myb-panel .myb-view-osb { max-width: 100%; min-width: 0; }
+.myb-row { flex-wrap: nowrap; min-width: 0; }
+.myb-row .myb-input { min-width: 0; flex: 1 1 auto; }
+.myb-row .myb-btn { flex: 0 0 auto; }
+.cm-myb-tab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.myb-card, .myb-sec, .myb-quota, .myb-share-row { max-width: 100%; min-width: 0; }
+.myb-list { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.myb-pick-list { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }

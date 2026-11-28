@@ -1,0 +1,44 @@
+# ═══════════ 密钥与用户数据：绝对禁止入库（第一位，不可逆的坑）═══════════
+codemao_data/
+*.pem
+*secret*
+auth_secret*
+*.key
+
+# ═══════════ 备份/残留垃圾 ═══════════
+*.bak
+*.bak-*
+*.orig
+*.newbase
+_check*.js
+check_script.js
+cowork-temp/
+.cowork-temp/
+
+# ═══════════ 发布产物（zip 只在明确发版时手工生成，不入库）═══════════
+*.zip
+*.crx
+
+# ═══════════ 扩展目录杂项 ═══════════
+extension/ins.txt
+extension/nrc.txt
+extension/ucf.txt
+extension/xf.txt
+
+# ═══════════ 系统杂项 ═══════════
+Thumbs.db
+Desktop.ini
+.DS_Store
+node_modules/
+
+# ═══════════ 运维/内部文档：不公开 ═══════════
+docs/AI操作指南.md
+.env
+.env.*
+
+# ═══════ 发布产物 / 备份 ═══════
+*.zip
+*.crx
+_bak*/
+*.bak
+*.bak-*

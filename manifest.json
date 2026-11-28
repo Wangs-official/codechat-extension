@@ -1,0 +1,146 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extName__",
+  "version": "2.7.1",
+  "description": "__MSG_extDesc__",
+  "default_locale": "zh_CN",
+  "permissions": [
+    "storage",
+    "tabs",
+    "scripting",
+    "cookies",
+    "alarms",
+    "notifications",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "https://api.codemao.cn/*",
+    "https://api-creation.codemao.cn/*",
+    "https://shequ.codemao.cn/*",
+    "https://kitten4.codemao.cn/*",
+    "https://kn.codemao.cn/*",
+    "https://socketcoll.codemao.cn/*",
+    "https://codemao.cn/*",
+    "https://www.codemao.cn/*",
+    "https://create.codemao.cn/*",
+    "https://creation.codemao.cn/*",
+    "https://cdn-community.codemao.cn/*",
+    "https://pickcat.dao3.fun/*",
+    "https://64mowan.top/*",
+    "https://*.64mowan.top/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://kitten4.codemao.cn/*",
+        "https://kn.codemao.cn/*"
+      ],
+      "js": [
+        "config.js",
+        "cc-main-bridge.js",
+        "cc-artboard-grid.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://shequ.codemao.cn/*"
+      ],
+      "js": [
+        "config.js",
+        "cc-diag-bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://shequ.codemao.cn/*",
+        "https://codechat.codemao.64mowan.top/*",
+        "https://pickcat.dao3.fun/*"
+      ],
+      "exclude_matches": [
+        "https://codechat.codemao.64mowan.top/welcome/*"
+      ],
+      "js": [
+        "config.js",
+        "collab-shared.js",
+        "myblocks-shared.js",
+        "bcmp-parse.js",
+        "content.js",
+        "cc-tips.js"
+      ],
+      "css": [
+        "chat.css",
+        "myblocks.css"
+      ],
+      "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "https://kitten4.codemao.cn/*",
+        "https://kn.codemao.cn/*"
+      ],
+      "js": [
+        "config.js",
+        "collab-shared.js",
+        "myblocks-shared.js",
+        "bcmp-render.js",
+        "k4-coach.js",
+        "kitten4-collab.js"
+      ],
+      "css": [
+        "chat.css",
+        "myblocks.css"
+      ],
+      "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "https://codechat.codemao.64mowan.top/*"
+      ],
+      "js": [
+        "config.js",
+        "codechat-site.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_ui": {
+    "page": "settings.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "cc-main-bridge.js"
+      ],
+      "matches": [
+        "https://kitten4.codemao.cn/*",
+        "https://kn.codemao.cn/*"
+      ]
+    }
+  ]
+}

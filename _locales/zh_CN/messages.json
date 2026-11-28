@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "CodeChat - 编程猫聊天扩展",
+    "description": "扩展名称"
+  },
+  "extDesc": {
+    "message": "在编程猫社区页面显示在线用户，支持实时聊天",
+    "description": "扩展描述"
+  }
+}

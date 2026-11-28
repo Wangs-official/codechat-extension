@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-page-node-id="ADqHh2gW9u0iwZoCb36qcv">
+<head data-page-node-id="GG8mJYeS6KPw9D2sTwLSv1">
+ <meta charset="UTF-8" data-page-node-id="9sqmBSIsMuueomItgCLN2c">
+ <meta name="viewport" content="width=320" data-page-node-id="loJVhDxboO3ckxABE33Lhx">
+ <link rel="stylesheet" href="popup.css" data-page-node-id="L6C6ZqMXlCR1pRDtI5YkGz">
+ <link rel="stylesheet" href="myblocks.css" data-page-node-id="8xfGYhmVTRckD1nrAJByAn">
+</head>
+<body data-page-node-id="HHSJs2kefdQFnJK2lOXo8b">
+ <div id="app" data-page-node-id="u4oN5yDjYumyzt9G9FFcbK">
+ <header id="pop-header" data-page-node-id="m4xP4qHxRxdeAfsmsjIlgS">
+ <span class="logo" data-page-node-id="stHiZpT0cDxekMGcbgOslr"><img class="logo-icon" src="icon48.png" alt="" data-page-node-id="7UNOwhVwFAkR7qn4tfw85H"> CodeChat</span>
+ <span id="pop-version" data-page-node-id="CbvKzTLp0I3oizmPnHXKXp"></span>
+ </header>
+
+ <!-- ============ 首页 ============ -->
+ <div id="view-home" class="view active" data-page-node-id="oi6BCBeCNpqgJFUbVmbSii">
+ <div id="popup-update-banner" class="popup-banner popup-banner-red" style="display:none;" data-page-node-id="1F31V2dWE22OEtQMdpcGs8">
+ <div class="pb-icon" data-page-node-id="GNpga7Zw7CFY2mkrjMB9t5">!</div>
+ <div class="pb-body" data-page-node-id="1K9Nzj9tgQMlE0ixapksS2">
+ <div class="pb-title" data-page-node-id="MjHeVGbo0zQKsqNhZXfVCZ">重要更新：部分功能已不可用</div>
+ <div class="pb-msg" id="popup-update-msg" data-page-node-id="CN01zDDfGHnPSn5br0QKKE"></div>
+ <a class="pb-link" id="popup-update-link" href="#" target="_blank" rel="noopener" data-page-node-id="80MnkKPw4tZKm3ReD6RruI">立即下载更新 →</a>
+ </div>
+ </div>
+
+ <div id="popup-pin-tip" class="popup-banner popup-banner-tip" style="display:none;" data-page-node-id="HaJvlg5c2yd4t7DuAA9hZX">
+ <div class="pb-icon" data-page-node-id="pNF5rDF8qpDUCFEOzZTkg5">i</div>
+ <div class="pb-body" data-page-node-id="RWDetKfCfVQY3qmpSwADiR">
+ <div class="pb-title" data-page-node-id="uaPpMxEgnVX4VYh9pb9G38">建议固定到工具栏</div>
+ <div class="pb-msg" data-page-node-id="C9qKAlGYPlvpebZXDU6dYJ">点击右上角拼图图标，将 CodeChat 固定到工具栏，即可随时查看在线状态、更改主题等更多设置。</div>
+ </div>
+ </div>
+
+ <section id="user-card" data-page-node-id="QKDlhbjB9sl2MipSnRfbby">
+ <img id="user-avatar" alt="头像" referrerpolicy="no-referrer" data-page-node-id="QsKHZ9eHGiQOCDqwxANFyP">
+ <div id="user-meta" data-page-node-id="a0ECThLEORLq07KEwCgPN8">
+ <div id="user-name" data-page-node-id="h6nJpIHVTnLK7vbiHlPT9T">未登录</div>
+ <div id="user-id" data-page-node-id="Ce0c8FTASPB4QZ8dE4jNru">点击编程猫页面登录后显示</div>
+ </div>
+ </section>
+
+ <section id="ws-section" data-page-node-id="wSkxLTXdkKXuDBIE1ijIhw">
+ <span id="ws-dot" class="ws-dot connecting" data-page-node-id="ceMRePGjt9zQumFfFhKb2T"></span>
+ <span id="ws-text" data-page-node-id="Zp2iiBjn2mFAefVmEhEAMQ">连接状态：检测中…</span>
+ </section>
+
+ <!-- ★ 2026-09-19：在线 / 历史私聊 / 用户 面板（数据与插件内面板同源） -->
+ <section id="pop-panel" data-page-node-id="BCjVWGt9hTVYc3UvhftZMD">
+ <div id="pp-tabs" data-page-node-id="H5pBGZi7ERcEjJ4NlEecGD">
+ <button class="pp-tab active" data-pp="online" data-page-node-id="kIdE9fHx8yi7DnGCzMMPOx">在线<span class="pp-num" id="pp-online-num" data-page-node-id="hIs386kw4BvzB3bfMqfY3s"></span></button>
+ <button class="pp-tab" data-pp="dm" data-page-node-id="DofADQXlpo0hLJ9M19Dzwy">历史私聊</button>
+ <button class="pp-tab" data-pp="users" data-page-node-id="PAmKhCKiDPhM4z8HKxF2ST">用户</button>
+ <button class="pp-tab" data-pp="myb" data-page-node-id="8AdeVj3rx4DdOXIYCKYoym">积木</button>
+ </div>
+ <div id="pp-body" data-page-node-id="aYPXsRnUYeEdEWZxzGO3Jc">
+ <div class="pp-list active" data-pp-body="online" data-page-node-id="WhPubOHGJlhOT4b0XB1hvS"><div class="pp-empty" data-page-node-id="m4V2sfCuQhuZNG5BH8DvvH">加载中…</div></div>
+ <div class="pp-list" data-pp-body="dm" data-page-node-id="hcD6WYI2VCMT7xryIjOzzL"><div class="pp-empty" data-page-node-id="Z0hfHNbUeyA3QaEOsKVcZP">加载中…</div></div>
+ <div class="pp-list" data-pp-body="users" data-page-node-id="b1meNKDB5kmdxu0otcMbY9">
+ <input id="pp-user-search" class="pp-search" type="search" placeholder="搜索昵称 / 用户ID" autocomplete="off" data-page-node-id="2ujWGDRuAMqJdk9n4jM20x">
+ <div id="pp-users-box" data-page-node-id="2oEo1f122xrhDgYjrzKEhG"><div class="pp-empty" data-page-node-id="DRyEFdENwLzPQr8hlNUVqN">加载中…</div></div>
+ </div>
+ <div class="pp-list" data-pp-body="myb" data-page-node-id="aMhDCHsqc7rhqslBMlmyRR"><div id="pp-myb-box" data-page-node-id="TuLKjR3EmRI2Plfw6svqN5"><div class="pp-empty" data-page-node-id="EO9yMOutZmQBrKD6zN9U4s">加载中…</div></div></div>
+ </div>
+ <div id="pp-hint" class="pp-hint" style="display:none;" data-page-node-id="Y0SNnhWhDBAvNOE9fHkDGB"></div>
+ </section>
+
+ <!-- ★ 2026-09-22：协作申请 / 我的申请（popup 里直接同意、拒绝） -->
+ <section id="pop-recruit" data-page-node-id="bDZpJ2KZx1E2hTdFDSnCiV">
+ <div id="pr-tabs" data-page-node-id="RPkYsmNViObyQK3bXhrJpg">
+ <button class="pr-tab active" data-pr="apps" data-page-node-id="6lVYU9ADmwGH0qGfSmC0rV">协作申请<span class="pp-num" id="pr-apps-num" data-page-node-id="jGce9IEeeB0imPeFGKBOWG"></span></button>
+ <button class="pr-tab" data-pr="mine" data-page-node-id="PSwZYz4fatnAoXkz5NJ9df">我的申请<span class="pp-num" id="pr-mine-num" data-page-node-id="GGkqm8nQkbzKVUsbVvfs2N"></span></button>
+ </div>
+ <div id="pr-body-box" data-page-node-id="KIxPBk1SWgsr0lhWOI6ODQ">
+ <div class="pr-list active" data-pr-body="apps" data-page-node-id="kFAyhzer1kfboH5I9IHnID"><div class="pp-empty" data-page-node-id="xgB2pD9SzEfqCQpqOGlDJC">加载中…</div></div>
+ <div class="pr-list" data-pr-body="mine" data-page-node-id="zY5F66N2hA6PhyYjBIvGqn"><div class="pp-empty" data-page-node-id="J0HvOz5LoB4Pou9P1gdGSj">加载中…</div></div>
+ </div>
+ <div class="pp-hint" id="pr-hint" style="display:none;" data-page-node-id="AXUqlJJ8Rrcc3VIMH5mVhk"></div>
+ </section>
+
+ <!-- ★ 2026-09-19：消息 / 举报 / 设置 三个大按钮 -->
+ <div id="home-btn-row" data-page-node-id="TCGgPmxzcTBBWeH0vNR8wE">
+ <button class="home-settings-btn" id="open-msg" title="消息中心" data-page-node-id="eSCqwf1edlleaAnUdfKR7T">
+ <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="2XyDsJ3uSI9sNFmNC0fvOH"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" data-page-node-id="cHhWRrZuqwImWfAfOaRA4R"></path></svg>
+ <span data-page-node-id="QndKXP5ZAHU3HBK2oFm56F">消息</span>
+ <span class="btn-badge" id="msg-badge" style="display:none;" data-page-node-id="mU9QMa0dZXdpcAl4djY3jF">0</span>
+ </button>
+ <button class="home-settings-btn" id="open-report" title="我的举报" data-page-node-id="Bt43YPfJR3S5qrOizAVeNf">
+ <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="Zucyf0C99IH1oCE9EQfZBi"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" data-page-node-id="idPRs4q100q2ihxOhBHCJf"></path><line x1="4" y1="22" x2="4" y2="15" data-page-node-id="LTVlUZf0xaWh1Cg6JAGZfG"></line></svg>
+ <span data-page-node-id="omkdKNTdFFdGRQSJkHTb38">举报</span>
+ </button>
+ <button class="home-settings-btn" id="open-settings" title="设置" data-page-node-id="uQ8x10MfLKu0qSFQxh6nKx">
+ <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="4uEMPdVOyGWij7OPE3KpUL">
+ <circle cx="12" cy="12" r="3" data-page-node-id="kuDnQubM8jv0dba6Y3J3lu"></circle>
+ <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" data-page-node-id="Fq4aYckO0QWDQgYAAtAUYb"></path>
+ </svg>
+ <span data-page-node-id="A6uGa0TUdUHnGDzJ83YS8a">设置</span>
+ </button>
+ </div>
+ </div>
+
+ <!-- ============ 设置页 ============ -->
+ <div id="view-settings" class="view" data-page-node-id="CH5lCZsrMQTVQ2VnLrZXPu">
+ <div class="settings-topbar rise" style="animation-delay:.03s" data-page-node-id="m62GW4JO1uknpLHVLYybBp">
+ <button id="settings-back" class="settings-back" title="返回" data-page-node-id="0yYdlrpzfYyXS2jydQToIh">
+ <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="AkS9F74WGYqaCJCxEoiz6h"><polyline points="15 18 9 12 15 6" data-page-node-id="oUHfrnWi6y73wQkZywoZes"></polyline></svg>
+ </button>
+ <span class="settings-title" data-page-node-id="uZ6on6HOxQ7pv8S4f77RA4">设置</span>
+ </div>
+
+ <nav class="settings-tabs rise" style="animation-delay:.1s" data-page-node-id="wG7FKH7mnPC3QY6hVBOCCK">
+ <button class="tab-btn active" data-tab="appearance" data-page-node-id="DgdaH4COZr5KYVYIU3UIVg">外观</button>
+ <button class="tab-btn" data-tab="notify" data-page-node-id="SX2gRzLdj3S6RbPMMoTKxb">通知</button>
+ <button class="tab-btn" data-tab="other" data-page-node-id="RS2wt1rzGktNqJs9PyJ6hF">其他</button>
+ <button class="tab-btn" data-tab="privacy" data-page-node-id="vy4B3GR7CsXpRvUEyRf3P8">隐私</button>
+ <button class="tab-btn" data-tab="about" data-page-node-id="S9vOJzL1dQTJLAdJmhz8NY">关于</button>
+ </nav>
+
+ <div class="settings-body" data-page-node-id="GHSu8cqnfl6Oyei2hqyayB">
+ <!-- 外观 -->
+ <section class="tab-panel active rise" data-panel="appearance" style="animation-delay:.18s" data-page-node-id="hpq5Kg7O6tBvLF5PbnSJzK">
+ <div class="panel-title" data-page-node-id="XGjCoC3QhHfYN7m4EZkt3t">主题配色</div>
+ <div id="theme-list" data-page-node-id="ttzBFpziXIZP3aC5v8VLZX">
+ <button class="theme-btn" data-theme="dark-green" data-page-node-id="O1ODI8gHwoMUYTg172OHFH">
+ <span class="swatch" style="background:linear-gradient(135deg,#1a1a1a,#0d5a36)" data-page-node-id="QpgkMlPqHLUsDastoqGA9W"></span>
+ <span class="tname" data-page-node-id="iYoYC9uoGB1G2RIIS2VD1n">黑绿</span>
+ </button>
+ <button class="theme-btn" data-theme="deep-blue" data-page-node-id="PoiEDsO7rEe0O8EHBvHGG5">
+ <span class="swatch" style="background:linear-gradient(135deg,#0a1428,#1a3a6b)" data-page-node-id="66UkvQWZtIcgcJq0QPvMr4"></span>
+ <span class="tname" data-page-node-id="QIiZ52Juc55Wl3zHh0JCTV">深蓝</span>
+ </button>
+ <button class="theme-btn" data-theme="light-blue" data-page-node-id="in0n7hImiqU8L7eXlEeZrO">
+ <span class="swatch" style="background:linear-gradient(135deg,#1565c0,#42a5f5)" data-page-node-id="ecDURoR2tYjaqPA1UZQWhK"></span>
+ <span class="tname" data-page-node-id="qXxxpaGl7wU4L3v7V51Bme">浅蓝</span>
+ </button>
+ <button class="theme-btn" data-theme="vibrant-orange" data-page-node-id="ZyF4jxolYFYoUzeCMHBRQk">
+ <span class="swatch" style="background:linear-gradient(135deg,#1a0e08,#ff7a59)" data-page-node-id="eop6cB4tR2Byhta1vGBG9p"></span>
+ <span class="tname" data-page-node-id="QzGxfk6PvPKN6DcPbQoWBg">活力橙</span>
+ </button>
+ <button class="theme-btn" data-theme="girly-pink" data-page-node-id="q6O91pImBvb3IiACYpApTb">
+ <span class="swatch" style="background:linear-gradient(135deg,#2d1b2e,#e84393)" data-page-node-id="nFLdbl7AFctiotqI7YGwZD"></span>
+ <span class="tname" data-page-node-id="5DvPEfH0hGTZavxDn0yXzs">少女粉</span>
+ </button>
+ </div>
+ <label class="setting-row" data-page-node-id="ncmsZdLoS16q2S7Inykj7u">
+ <span data-page-node-id="0vFafWVLpVcv1ckRNDPoWi">显示用户等级头衔</span>
+ <input type="checkbox" id="set-badge" checked data-page-node-id="QMzaE4BEhaqq1BkEoRz1S1">
+ </label>
+ </section>
+
+ <!-- 通知 -->
+ <section class="tab-panel rise" data-panel="notify" style="animation-delay:.18s" data-page-node-id="Ede5rKCBxKfzK8Cl74pRjx">
+ <div class="panel-title" data-page-node-id="FvBnfdC6jzKWmdiSqPGBcb">浏览器通知</div>
+ <label class="setting-row" data-page-node-id="LHrw6cVx3T6CefIHp7OAux">
+ <span data-page-node-id="lyE1RY9l0FfQafHUIghtdm">允许弹出私聊、召回协作通知</span>
+ <input type="checkbox" id="set-notify" checked data-page-node-id="PlYoCcDdTulgfAMr51MTCD">
+ </label>
+ <div class="setting-hint" data-page-node-id="HSkkxJFdYsYG8MENoFhLm7">关闭后，仅保留页面内提示，不再弹浏览器右下角通知。</div>
+
+ <label class="setting-row" data-page-node-id="F1u8a3KH4Q5d88laRG6Opw">
+ <span data-page-node-id="7PlaytuBGJkxkayWAfbWZO">常驻在线<small data-page-node-id="gpvJEEFhwyZqUfeyO1gDFr">不开编程猫页面也保持连接，能收到私聊/举报/协作通知</small></span>
+ <input type="checkbox" id="set-always-online" checked data-page-node-id="TmOxcoqAv5UjcgJmipfmGQ">
+ </label>
+ <div class="setting-hint" data-page-node-id="SEjFnbeCdoKc8NJDwdGCWX">关闭后，只有打开编程猫或官网页面时才连接（更省资源，但不在页面里就收不到通知）。</div>
+
+ <div class="panel-title" style="margin-top:18px" data-page-node-id="aWBHkRG45oZiT6lU2VPEgh">邮件通知</div>
+ <label class="setting-row" data-page-node-id="pVg7oQoglKss3V7lMT7qyM">
+ <span data-page-node-id="T0ZBW1LncFLHCUaHhtTU9q">有人加入协作时通知我</span>
+ <input type="checkbox" id="set-email-join" checked data-page-node-id="TeVZ4iCemEZYbOo4i4MNGS">
+ </label>
+ <label class="setting-row" data-page-node-id="EKVkQAGM45HI1OmbQ8C47y">
+ <span data-page-node-id="AVzaJ7T4QjryIjZpAzvdde">收到加入申请时通知我</span>
+ <input type="checkbox" id="set-email-apply" checked data-page-node-id="TNXrk8zhR1mqDsJQNlaeZV">
+ </label>
+ <label class="setting-row" data-page-node-id="zzVGncUYbd6XqoX0o0NEWZ">
+ <span data-page-node-id="FCK5DByt4XsmE4dpQ0zsAo">账号安全提醒</span>
+ <input type="checkbox" id="set-email-security" checked data-page-node-id="6lUiZKxoqJJ6WCgJJSTPUz">
+ </label>
+ <div class="setting-hint" data-page-node-id="h2tYNwmoX40eX0Xi7lqWWC">关闭某类邮件后，该类通知将不再发送到你的绑定邮箱。安全提醒建议保持开启。</div>
+ </section>
+
+ <!-- 其他 -->
+ <section class="tab-panel rise" data-panel="other" style="animation-delay:.18s" data-page-node-id="utJ2pcXQHuX3xolJGSPe4h">
+ <label class="setting-row" data-page-node-id="onjM9CIKhPhVbySVVoRIEX">
+ <span data-page-node-id="EPmcAWKWxFtqUmEBkW4Fwk">允许官网同步身份</span>
+ <input type="checkbox" id="set-site-sync" data-page-node-id="gqWD49bZwvCMxWag9Hcxfz">
+ </label>
+ <div class="setting-hint" data-page-node-id="P17s7YXexGI6vhPPqF1gDw">开启后，CodeChat 官网可识别你的编程猫身份并显示等级与状态。</div>
+ <button class="text-btn" id="reset-settings" data-page-node-id="nbd9ZwQ0VpbibFh0MkbLC7">恢复默认设置</button>
+ </section>
+
+ <!-- 隐私 -->
+ <section class="tab-panel rise" data-panel="privacy" style="animation-delay:.18s" data-page-node-id="126wHk3wHcJgTAHNhNFDmx">
+ <label class="setting-row" data-page-node-id="JDFp0okn7xM94bqrIjfmpa">
+ <span data-page-node-id="Mxu556pk8V6eBcWGARckoY">允许他人查看详细状态<small data-page-node-id="ujDWs46wxDCcv8IVoqQKdC">关闭后，他人只能看到「在线 / 离线 / 创作中」</small></span>
+ <input type="checkbox" id="set-detailed" checked data-page-node-id="wnbmB3P5caySnYsKHOGsth">
+ </label>
+ <div class="setting-hint" data-page-node-id="a8ZaZQ4CjVFAmzgZsTv4rs">详细状态包含「在官网」「创作中(不在此页面)」等。关闭可更好地保护你的浏览活动隐私。</div>
+ <a class="text-link" id="open-privacy" href="#" data-page-node-id="6N4pZmyeo9kuQoqA7xRHWq">查看隐私政策 →</a>
+ </section>
+
+ <!-- 关于 -->
+ <section class="tab-panel rise" data-panel="about" style="animation-delay:.18s" data-page-node-id="mJCaMuZ64Y4SJBmkdfhCAu">
+ <div class="about-logo" data-page-node-id="8FmkqWHiHastGrkb2Q5vA2"><img src="icon48.png" width="40" height="40" alt="" data-page-node-id="F6JgNuSs3uVT2Omqc4Vx6X"></div>
+ <div class="about-name" data-page-node-id="GawZFYYvDon3TteJMNJGX1">CodeChat <span id="about-version" data-page-node-id="oSf1DubwtZeX4NTZqO2jPw"></span></div>
+ <div class="about-desc" data-page-node-id="em4xSQ0nY1xli0LHPO07F2">面向编程猫平台的聊天增强扩展：社区在线状态、Kitten4 协作聊天、私聊与协作唤回。</div>
+ <a class="text-link" id="about-privacy" href="#" data-page-node-id="0dWluqEKY5fBLrLnSFPQDl">隐私政策 →</a>
+ <a class="text-link" data-cc-link="" target="_blank" rel="noopener" data-page-node-id="CpXOOx7AvJ1CizSM4SqBRf">访问官网 / 检查更新 →</a>
+ </section>
+ </div>
+ </div>
+ </div>
+ <script src="config.js"></script>
+<script src="collab-shared.js"></script>
+ <script src="myblocks-shared.js"></script>
+ <script src="popup.js"></script>
+</body>
+</html>

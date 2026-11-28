@@ -1,0 +1,1046 @@
+// ============================================================================
+// CodeChat 共享模块（content.js / kitten4-collab.js 共用，必须在它们之前注入）
+// ----------------------------------------------------------------------------
+// 为什么存在：这两个内容脚本里成套重复实现了 escHtml / formatTime / 引用块 / 引用按钮 /
+// 通知链接 / 消息气泡结构，各写一份 → 改一处漏一处。
+// 2026-09-23 的 bug（K4 社区频道「时间/引用跑到气泡里面」）就是同一个气泡结构有三份、
+// 只改对了两份造成的。这里只放**纯函数**：不碰模块内变量、不碰 DOM 状态。
+// ============================================================================
+(function () {
+    'use strict';
+    if (window.CCShared) return;   // 两个内容脚本可能同时注入，避免重复定义
+
+    // ★ 2026-09-25（用户要求）：「放入积木」按钮**只有 K4 能用**。
+    //   社区页 / 官网页的消息里一律不渲染它（默认关，kitten4-collab.js 启动时自己打开）。
+    //   逐处可用 blockBubbleHtml(block, { allowInsert:false }) 覆盖（缩略图就是这种）。
+    var _insertEnabled = false;
+    function setInsertEnabled(v) { _insertEnabled = !!v; }
+    function insertEnabled() { return !!_insertEnabled; }
+
+    var SITE = CC_SERVER + '';
+
+    /* ★★★ dev324 修 CSP：本文件此前有 2 处 <img onerror="this.style.display='none'">，
+       被页面 CSP（script-src 'self'，无 unsafe-inline）拒绝执行并刷错误。
+       现在统一用 data-cc-imgfb="hide" 标记 + 捕获阶段 error 监听（addEventListener 合规）。 */
+    try {
+        if (!window.__ccSharedImgFallback) {
+            window.__ccSharedImgFallback = true;
+            document.addEventListener('error', function (ev) {
+                var t = ev && ev.target;
+                if (!t || t.tagName !== 'IMG') return;
+                if (!t.getAttribute || !t.getAttribute('data-cc-imgfb')) return;
+                try {
+                    var m = t.getAttribute('data-cc-imgfb');
+                    if (m === 'remove') { if (t.parentNode) t.parentNode.removeChild(t); return; }
+                    t.style.display = 'none';
+                } catch (e2) {}
+            }, true);
+        }
+    } catch (e1) {}
+
+    function escHtml(s) {
+        if (!s) return '';
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // ★ 2026-10-31（XSS 修复）：图片/头像/徽章 URL 统一消毒。
+    //   两道闸：
+    //   ① 协议白名单：http(s)://、data:image/、站内相对路径（// 或 / 开头）。
+    //      挡掉 javascript: / vbscript: / file: 等可执行协议。
+    //   ② 禁逃逸字符：引号/尖括号/反引号/反斜杠/换行 —— 只要含一个就整条拒绝。
+    //      这些字符正是从 src="…" 属性或 url(…) 里"破壳"注入事件/样式的原料。
+    //   返回值可安全插进 src="" 与 url()（url 建议加引号包裹）。
+    //   服务器只校验 /^https?:/ 挡不住 `https://x\" onerror=\"…\"` 这种属性逃逸，
+    //   旧代码里未转义的裸插值就是存储型 DOM XSS 的入口（聊天图片/头像可控）。
+    function safeImg(u) {
+        if (u == null) return '';
+        var s = String(u).trim();
+        if (!s) return '';
+        if (!/^(https?:\/\/|data:image\/|\/)/i.test(s)) return '';
+        if (/["'<>\\`\r\n]/.test(s)) return '';
+        return s;
+    }
+
+    function formatTime(ts) {
+        if (!ts) return '';
+        var d = new Date(ts);
+        if (isNaN(d.getTime())) return '';
+
+        var now = new Date();
+        var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        var msgDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        var diffDays = Math.floor((today - msgDay) / (1000 * 60 * 60 * 24));
+
+        var hh = ('0' + d.getHours()).slice(-2);
+        var mm = ('0' + d.getMinutes()).slice(-2);
+        var timeStr = hh + ':' + mm;
+
+        if (diffDays === 0) return timeStr;
+        if (diffDays === 1) return '昨天 ' + timeStr;
+        if (diffDays < 7) return diffDays + '天前 ' + timeStr;
+        return d.getFullYear() + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + ('0' + d.getDate()).slice(-2) + ' ' + timeStr;
+    }
+
+    // ===== 引用（消息引用块 / 引用按钮）=====
+    function quoteSummary(q) {
+        var t = String((q && q.text) || '').replace(/\s+/g, ' ').trim();
+        if (!t && q && q.image) t = '[图片]';
+        if (t.length > 80) t = t.slice(0, 80) + '…';
+        return t;
+    }
+
+    function quoteHtml(q) {
+        if (!q || (!q.text && !q.image)) return '';
+        return '<div class="cm-quote-block" data-qmid="' + escHtml(String(q.id || '')) + '">' +
+            '<span class="cm-quote-name">' + escHtml(String(q.name || '对方')) + '</span>' +
+            '<span class="cm-quote-text">' + escHtml(quoteSummary(q)) + '</span></div>';
+    }
+
+    function quoteBtnHtml(msg) {
+        if (!msg || !msg.id) return '';
+        return '<span class="cm-quote-btn" data-qid="' + escHtml(String(msg.id)) + '" data-qname="' +
+            escHtml(String(msg.senderName || '')) + '" data-qtext="' +
+            escHtml(quoteSummary({ text: msg.origText || msg.text || '', image: !!msg.image })) +
+            '" data-qimg="' + (msg.image ? '1' : '0') + '">引用</span>';
+    }
+
+    // ===== 积木（把编辑器里的积木「结构 + 样式」搬进聊天，不是截图）=====
+    // 消息里的 block 字段 = { html, w, h }。渲染前必须过 sanitizeBlockHtml()：
+    // 服务端存的是别的用户发来的字符串，直接插进 DOM 就是存储型 XSS。
+    // ★ 2026-09-24：symbol 必须放行 —— 运算类积木的运算符图标（＋ － × ÷ ＝ ≠ ＜ ≤）都是
+    //   `<use xlink:href="#icon…">` 指向 `<symbol>` 定义；符号被丢弃时图标变空白（运算框里什么都没有）。
+    var _B_TAGS = ('div,span,p,br,img,b,i,u,s,small,svg,g,path,rect,circle,ellipse,line,polyline,polygon,' +
+        'text,tspan,defs,symbol,lineargradient,radialgradient,stop,title,clipPath,image,use').split(',');
+    var _B_TAGSET = {}; _B_TAGS.forEach(function (t) { _B_TAGSET[t.toLowerCase()] = 1; });
+    // 标签白名单（小写比较；clipPath 除外）
+    _B_TAGSET['clippath'] = 1;
+    var _B_ATTRS = ('fill,fill-opacity,fill-rule,stroke,stroke-width,stroke-linecap,stroke-linejoin,stroke-dasharray,' +
+        'stroke-dashoffset,stroke-opacity,stroke-miterlimit,paint-order,opacity,' +
+        'transform,d,points,x,y,x1,y1,x2,y2,cx,cy,r,rx,ry,offset,stop-color,stop-opacity,gradientUnits,gradientTransform,' +
+        'width,height,viewBox,font-size,font-family,font-weight,font-style,text-anchor,dominant-baseline,xml:space,' +
+        'xmlns,xlink:href,href,src,alt').split(',');
+    var _B_ATTRSET = {}; _B_ATTRS.forEach(function (a) { _B_ATTRSET[a.toLowerCase()] = a; });
+    // style 只允许这些属性（并额外过滤危险值）
+    var _B_STYLE_OK = {}
+    ;('color,background,background-color,background-image,background-size,background-position,background-repeat,' +
+        'background-clip,background-origin,background-blend-mode,' +
+        'border,border-width,border-style,border-color,border-radius,border-top,border-right,border-bottom,border-left,' +
+        'border-top-*,border-bottom-*,border-left-*,border-right-*,border-image,border-image-source,border-image-slice,' +
+        'box-shadow,filter,backdrop-filter,clip-path,mask,mask-image,mix-blend-mode,isolation,' +
+        'font,font-size,font-family,font-weight,font-style,font-variant,font-stretch,' +
+        'line-height,letter-spacing,text-align,text-decoration,text-shadow,text-transform,text-indent,text-overflow,' +
+        'white-space,word-break,word-spacing,overflow-wrap,writing-mode,direction,' +
+        'padding,padding-top,padding-right,padding-bottom,padding-left,margin,margin-top,margin-right,margin-bottom,margin-left,' +
+        'position,top,right,bottom,left,z-index,' +
+        'width,height,min-width,min-height,max-width,max-height,object-fit,object-position,aspect-ratio,' +
+        'display,overflow,overflow-x,overflow-y,opacity,visibility,transform,transform-origin,transform-style,perspective,' +
+        'vertical-align,box-sizing,flex,flex-grow,flex-shrink,flex-basis,flex-direction,flex-wrap,order,align-items,align-self,' +
+        'justify-content,justify-self,align-content,place-items,place-content,gap,row-gap,column-gap,grid,grid-template-columns,' +
+        'grid-template-rows,grid-column,grid-row,list-style,pointer-events,content,resize,float,' +
+        'fill,fill-opacity,fill-rule,stroke,stroke-width,stroke-linecap,stroke-linejoin,stroke-dasharray,' +
+        'stroke-dashoffset,stroke-opacity,stroke-miterlimit,paint-order,clip-rule,shape-rendering,vector-effect,' +
+        'marker-start,marker-mid,marker-end,color-interpolation').split(',').forEach(function (p) {
+        _B_STYLE_OK[p] = 1;
+        if (p.indexOf('*') > 0) { _B_STYLE_OK[p.replace('*', '-top')] = 1; _B_STYLE_OK[p.replace('*', '-right')] = 1; _B_STYLE_OK[p.replace('*', '-bottom')] = 1; _B_STYLE_OK[p.replace('*', '-left')] = 1; }
+    });
+    _B_STYLE_OK.position = 1;    // 只允许 static/relative/absolute（fixed 能拿来盖住整个页面钓鱼）
+    _B_STYLE_OK['z-index'] = 1;
+    ['top', 'right', 'bottom', 'left'].forEach(function (p) { _B_STYLE_OK[p] = 1; });
+    var _B_STYLE_BAN = /expression\s*\(|javascript:|@import|\\/i;   // url() 单独用 _bUrlOk 校验（只放行 https/data:image）
+    // background-image 里的 url() 只放行 https:// 和 data:image/
+    function _bUrlOk(v) {
+        var re = /url\(\s*['"]?([^'")]+)/gi, m;
+        while ((m = re.exec(v))) {
+            var u = m[1].replace(/[\u0000-\u0020]/g, '').replace(/^&quot;|^&apos;|^&#39;|^['"]/, '').replace(/&amp;/g, '&');
+            if (!/^(https:\/\/|data:image\/)/i.test(u)) return false;
+        }
+        return true;
+    }
+
+    // 像素/百分比长度，且要夹在合理范围（防用超大偏移把内容推到看不见或撑破布局）
+    function _bOffsetOk(val) {
+        var m = /^(-?\d+(?:\.\d+)?)(px|%)$/.exec(String(val).trim());
+        if (!m) return false;
+        return Math.abs(parseFloat(m[1])) <= 4000;
+    }
+
+    // ★ style 串不能简单地 split(';')：data URL 里就带分号（data:image/svg+xml;base64,...），
+    //   一拆就碎 → 整条样式被误判非法丢掉。这里按「引号/括号感知」拆声明。
+    function _splitDecls(css) {
+        var out = [], buf = '', q = 0, depth = 0;
+        for (var i = 0; i < css.length; i++) {
+            var ch = css[i];
+            if (q) { if (ch === q) q = 0; buf += ch; continue; }
+            if (ch === '"' || ch === "'") { q = ch; buf += ch; continue; }
+            if (ch === '(') depth++;
+            else if (ch === ')') { if (depth) depth--; }
+            if (ch === ';' && !depth) { out.push(buf); buf = ''; continue; }
+            buf += ch;
+        }
+        if (buf) out.push(buf);
+        return out;
+    }
+
+    function _bCleanStyle(v) {
+        var out = [];
+        _splitDecls(String(v || '')).forEach(function (decl) {
+            var i = decl.indexOf(':');
+            if (i < 0) return;
+            var p = decl.slice(0, i).trim().toLowerCase();
+            var val = decl.slice(i + 1).trim();
+            if (!p || !val) return;
+            if (!_B_STYLE_OK[p]) return;
+            if (_B_STYLE_BAN.test(p + ':' + val)) return;
+            if (/url\s*\(/i.test(val) && !_bUrlOk(val)) return;
+            if (p === 'position' && !/^(relative|static|absolute)$/i.test(val)) return;
+            if ((p === 'top' || p === 'left' || p === 'right' || p === 'bottom') && !_bOffsetOk(val)) return;
+            if (p === 'z-index') { var z = parseInt(val, 10); if (!(z >= 0 && z <= 99)) return; }
+            if (p === 'visibility' && /hidden/i.test(val)) return;
+            if (p === 'display' && /none/i.test(val)) return;
+            // ★ 2026-09-24：「一片空白」的元凶：Blockly 拖拽/画布淡入会把 opacity:0 带到克隆体上，
+            //   整块隐形（bbox 正常但什么都不画）。0 值一律剔。
+            if (p === 'opacity') { var op = parseFloat(val); if (!(op > 0.02)) return; }
+            if (p === 'float' || p === 'inset') return;
+            out.push(p + ':' + val);
+        });
+        return out.join(';');
+    }
+
+    // class 白名单：只能是我们的命名空间 ccbN（防止用宿主页的 class 挂钩别处的样式）
+    function _bClassOk(v) {
+        // ★ 共享样式表模式下类名是命名空间化的 k+7位hex；兼容旧的 ccbN
+        return /^(ccb\d+|k[0-9a-f]{5,8})( (ccb\d+|k[0-9a-f]{5,8}))*$/.test(String(v || '').trim());
+    }
+
+    // 纯字符串 CSS 清洗（只留「选择器里含命名空间类」的普通规则；丢所有 at-rule）
+    function sanitizeBlockCss(css) {
+        if (!css) return '';
+        var src = String(css).slice(0, 60000).replace(/\/\*[\s\S]*?\*\//g, '');
+        var out = [], i = 0, total = 0;
+        while (i < src.length) {
+            var b = src.indexOf('{', i);
+            if (b < 0) break;
+            var sel = src.slice(i, b).trim();
+            // 配对右括号（支持嵌套，否则 @media 包块会把后面规则的位置带偏）
+            var depth = 0, e = -1;
+            for (var q = b; q < src.length; q++) {
+                if (src[q] === '{') depth++;
+                else if (src[q] === '}') { depth--; if (depth === 0) { e = q; break; } }
+            }
+            if (e < 0) break;
+            var body = src.slice(b + 1, e);
+            i = e + 1;
+            if (!sel || sel.charAt(0) === '@' || sel.indexOf('@') >= 0) continue;
+            if (!/^[\s,>+~.#:()\-a-zA-Z0-9_]*$/.test(sel)) continue;   // 不允许属性选择器
+            if (!/ccb\d+/.test(sel)) continue;                          // 必须命中我们的命名空间
+            var cb = _bCleanStyle(body);
+            if (!cb) continue;
+            var rule = sel + '{' + cb + '}';
+            if (total + rule.length > 55000) break;
+            out.push(rule); total += rule.length;
+        }
+        return out.join('');
+    }
+
+    function _bCleanAttr(name, value) {
+        var n = String(name || '').toLowerCase();
+        if (n === 'class') { return _bClassOk(value) ? 'class="' + value.replace(/"/g, '') + '"' : ''; }
+        if (n === 'id') {   // ★ 只允许我们自己生成的图标 id（去重后的 <use> 要靠它）
+            var iv = String(value || '').trim();
+            return /^ccI\d+$/.test(iv) ? 'id="' + iv + '"' : '';
+        }
+        if (!_B_ATTRSET[n]) return '';
+        var v = String(value == null ? '' : value);
+        // ★ 2026-09-23：data:image 的图标 URI 常常一两千字符，一刀切 600 会把 URI 剪断成破图。
+        //   图片地址/内联样式不参与 600 字截断（前者有协议白名单，后者已逐条过属性白名单）。
+        var _isUri = (n === 'src' || n === 'xlink:href' || n === 'href');
+        // ★ 2026-09-24：d / points 是积木形状的几何数据，长积木单条能到几千上万字符，
+        //   一刀切 600 会把路径剪断 → 浏览器报 `attribute d: Unexpected end of attribute`。
+        var _isGeom = (n === 'd' || n === 'points');
+        // ★ 2026-09-24：旧消息里被 600 字上限剪断的 d（长度正好 600）会一直刷
+        //   `<path> attribute d: Unexpected end of attribute` 报错 → 直接丢掉这条残缺路径。
+        if (_isGeom && v.length === 600 && /[,\s]\d*\.?\d*$/.test(v)) return '';
+        if (n !== 'style' && !_isUri && !_isGeom && v.length > 600) v = v.slice(0, 600);
+        if (_isGeom && v.length > 200000) return '';
+        if (_isUri && v.length > 20000) return '';
+        if (/^on/i.test(n)) return '';
+        if (_isUri) {
+            // 只放行：https 图片、data:image、以及同文档的 #id 引用（图标 symbol）
+            var u = v.replace(/[\u0000-\u0020]/g, '');
+            if (!/^(https:\/\/|data:image\/|#)/i.test(u)) return '';
+        }
+        return _B_ATTRSET[n] + '="' + v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '"';
+    }
+
+    // 纯字符串清洗（不依赖 DOM，客户端/服务端/Node 测试三处同源）
+    // ★ 2026-09-24：老数据里 opacity="0" 属性也会让整块隐形（新采集已不带，但旧消息要能救）
+    function sanitizeBlockHtml(html) {
+        if (!html) return '';
+        html = String(html).replace(/\sopacity="\s*(0|0?\.0+)\s*"/gi, '');
+        var src = String(html).slice(0, 1200000);
+        var out = '';
+        var re = /<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
+        var last = 0, m, skipDepth = 0;
+        while ((m = re.exec(src))) {
+            var before = src.slice(last, m.index);
+            if (!skipDepth) out += before.replace(/[<>]/g, '');
+            last = m.index + m[0].length;
+            var closing = m[1] === '/';
+            var tag = m[2].toLowerCase();
+            var attrsRaw = m[3] || '';
+            if (tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'object' || tag === 'embed' || tag === 'link' || tag === 'meta' || tag === 'form') {
+                if (!closing) skipDepth++;
+                else if (skipDepth) skipDepth--;
+                continue;
+            }
+            if (!_B_TAGSET[tag]) continue;                    // 不在白名单 → 整对标签丢掉（内容保留）
+            var keepName = (tag === 'clippath') ? 'clipPath' : tag;
+            if (closing) { out += '</' + keepName + '>'; continue; }
+            var parts = [];
+            var ar = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/g, am;
+            while ((am = ar.exec(attrsRaw))) {
+                var an = am[1], av = am[2];
+                if (av && (av[0] === '"' || av[0] === "'")) av = av.slice(1, -1);
+                if (an.toLowerCase() === 'style') {
+                    var cs = _bCleanStyle(av);
+                    if (cs) parts.push('style="' + cs.replace(/"/g, '') + '"');
+                } else {
+                    var pa = _bCleanAttr(an, av);
+                    if (pa) parts.push(pa);
+                }
+            }
+            out += '<' + keepName + (parts.length ? ' ' + parts.join(' ') : '') + '>';
+        }
+        if (!skipDepth) out += src.slice(last).replace(/[<>]/g, '');
+        return out;
+    }
+
+    // ===== 积木 XML（「放入积木」用）：XML 不放进 HTML（会被清洗器当未知标签），而是放在内存池里按 id 引用 =====
+    // ★ 2026-09-24：变量定义（id→名字）跟 XML 一起存池 —— XML 里只有变量 id，换个作品会显示「?」，
+    //    带上名字才能在目标作品里先建出来。
+    var _xmlPool = {}, _varsPool = {}, _xmlSeq = 0;
+    function _xmlRef(xml, vars) {
+        try {
+            var id = 'x' + (++_xmlSeq);
+            _xmlPool[id] = String(xml).slice(0, 200000);
+            var vs = [];
+            if (vars && vars.length) {
+                for (var i = 0; i < vars.length && i < 200; i++) {
+                    var v = vars[i];
+                    if (!v || !v.id || !v.name) continue;
+                    // ★ 2026-09-25：云变量要带上 is_cloud / cloud_type / cvid（否则插入端建不出云变量）
+                    var _o = { id: String(v.id).slice(0, 64), name: String(v.name).slice(0, 60), type: v.type === 'list' ? 'list' : 'any', is_global: v.is_global !== false };
+                    if (v.is_cloud) { _o.is_cloud = true; _o.cloud_type = String(v.cloud_type || 'private'); _o.cvid = String(v.cvid || ''); }
+                    vs.push(_o);
+                }
+            }
+            if (vs.length) _varsPool[id] = vs;
+            return id;
+        } catch (e) { return ''; }
+    }
+    function blockXmlOf(id) { try { return _xmlPool[String(id)] || ''; } catch (e) { return ''; } }
+    function blockVarsOf(id) { try { return _varsPool[String(id)] || []; } catch (e) { return []; } }
+
+    function _ensureBlocksCss(url) {
+        try {
+            if (typeof document === 'undefined' || !url) return;
+            if (document.getElementById('cc-blocks-css')) return;
+            var l = document.createElement('link');
+            l.id = 'cc-blocks-css'; l.rel = 'stylesheet'; l.href = url;
+            (document.head || document.documentElement).appendChild(l);
+        } catch (e) {}
+    }
+
+    // ★ 2026-09-24：编程猫的图标精灵（运算符／“的”等）—— 运算类积木里的 `<use xlink:href="#icon…">`
+    //   指向页面里的 `<symbol>`。消息只带 <use>，聊天页没有那些符号定义 → 图标全空。
+    //   新采集会把符号一起打包（见 kitten4-collab 的 _inlineUseSymbols），这里再兜一层：
+    //   把常用符号按**原 id** 注入一次隐藏 sprite，老消息也能直接显示出来。
+    var _ICON_SPRITE = "<symbol id=\"iconjianhao2x\" viewBox=\"0 0 1024 1024\"><path d=\"M204.8 460.8m51.2 0l512 0q51.2 0 51.2 51.2l0 0q0 51.2-51.2 51.2l-512 0q-51.2 0-51.2-51.2l0 0q0-51.2 51.2-51.2Z\"></path></symbol><symbol id=\"iconjiahao2x\" viewBox=\"0 0 1024 1024\"><path d=\"M512 204.8a51.2 51.2 0 0 1 51.2 51.2v204.8h204.8a51.2 51.2 0 0 1 0 102.4h-204.8v204.8a51.2 51.2 0 0 1-102.4 0v-204.8H256a51.2 51.2 0 0 1 0-102.4h204.8V256a51.2 51.2 0 0 1 51.2-51.2z\"></path></symbol><symbol id=\"iconchuhao2x\" viewBox=\"0 0 1024 1024\"><path d=\"M204.8 460.8m51.2 0l512 0q51.2 0 51.2 51.2l0 0q0 51.2-51.2 51.2l-512 0q-51.2 0-51.2-51.2l0 0q0-51.2 51.2-51.2Z\"></path><path d=\"M512 281.6m-76.8 0a76.8 76.8 0 1 0 153.6 0 76.8 76.8 0 1 0-153.6 0Z\"></path><path d=\"M512 742.4m-76.8 0a76.8 76.8 0 1 0 153.6 0 76.8 76.8 0 1 0-153.6 0Z\"></path></symbol><symbol id=\"icondengyu2x\" viewBox=\"0 0 1024 1024\"><path d=\"M204.8 358.4m51.2 0l512 0q51.2 0 51.2 51.2l0 0q0 51.2-51.2 51.2l-512 0q-51.2 0-51.2-51.2l0 0q0-51.2 51.2-51.2Z\"></path><path d=\"M204.8 563.2m51.2 0l512 0q51.2 0 51.2 51.2l0 0q0 51.2-51.2 51.2l-512 0q-51.2 0-51.2-51.2l0 0q0-51.2 51.2-51.2Z\"></path></symbol><symbol id=\"iconbudengyu2x\" viewBox=\"0 0 1024 1024\"><path d=\"M693.0432 258.56a51.2 51.2 0 0 1 72.3968 72.3968L737.9968 358.4 768 358.4a51.2 51.2 0 0 1 0 102.4h-132.4032l-102.4 102.4H768a51.2 51.2 0 0 1 0 102.4H430.7968l-99.84 99.84a51.2 51.2 0 0 1-67.584 4.2496l-4.8128-4.2496a51.2 51.2 0 0 1 0-72.3968l27.4432-27.4944L256 665.6a51.2 51.2 0 0 1 0-102.4h132.352l102.4-102.4H256a51.2 51.2 0 1 1 0-102.4h337.152z\"></path></symbol><symbol id=\"iconxiaoyu2x\" viewBox=\"0 0 1024 1024\"><path d=\"M279.04 471.296a76.8 76.8 0 0 0 18.3296 101.632l6.0928 4.1984 374.8352 234.2912a51.2 51.2 0 0 0 59.1872-83.3536l-4.9152-3.4816L392.3968 512l340.1728-212.5824a51.2 51.2 0 0 0 19.2-65.28l-2.9184-5.2736a51.2 51.2 0 0 0-65.28-19.1488l-5.2736 2.8672-374.8352 234.2912a76.8 76.8 0 0 0-24.4224 24.4224z\"></path></symbol><symbol id=\"icondayu2x\" viewBox=\"0 0 1024 1024\"><path d=\"M744.96 471.296a76.8 76.8 0 0 1-18.3296 101.632l-6.0928 4.1984-374.8352 234.2912a51.2 51.2 0 0 1-59.1872-83.3536l4.9152-3.4816L631.6032 512 291.4304 299.4176a51.2 51.2 0 0 1-19.1488-65.28l2.8672-5.2736a51.2 51.2 0 0 1 65.28-19.1488l5.2736 2.8672 374.8352 234.2912a76.8 76.8 0 0 1 24.4224 24.4224z\"></path></symbol><symbol id=\"iconxiaoyudengyu2x\" viewBox=\"0 0 1024 1024\"><path d=\"M301.056 583.3728l5.5808 2.1504 431.4624 197.12a51.2 51.2 0 0 1-37.0176 95.3344l-5.5808-2.2016-431.4112-197.12a51.2 51.2 0 0 1 31.2832-96.768l5.6832 1.4848z m460.544-403.4048a51.2 51.2 0 0 1-14.8992 66.4064l-5.0688 3.2256-371.0464 205.7216 367.0528 163.5328a51.2 51.2 0 0 1 28.0576 61.952l-2.1504 5.632a51.2 51.2 0 0 1-61.952 28.0576l-5.632-2.1504-413.9008-184.32a76.8 76.8 0 0 1-12.288-133.4272l6.2976-3.8912 415.8976-230.7072a51.2 51.2 0 0 1 69.632 19.968z\"></path></symbol><symbol id=\"icondayudengyu2x\" viewBox=\"0 0 1024 1024\"><path d=\"M701.0816 583.3728l-5.5808 2.1504-431.4112 197.12a51.2 51.2 0 0 0 36.9664 95.3344l5.5808-2.2016 431.4624-197.12a51.2 51.2 0 0 0-31.3344-96.768l-5.632 1.4848zM240.64 179.968a51.2 51.2 0 0 0 14.848 66.4064l5.12 3.2256 370.9952 205.7216-367.0528 163.5328a51.2 51.2 0 0 0-28.0064 61.952l2.048 5.632a51.2 51.2 0 0 0 62.0544 28.0576l5.632-2.1504 413.8496-184.32a76.8 76.8 0 0 0 12.288-133.4272l-6.2464-3.8912-415.9488-230.7072a51.2 51.2 0 0 0-69.632 19.968z\"></path></symbol><symbol id=\"iconicn_character_of\" viewBox=\"0 0 1024 1024\"><path d=\"M512 97.52381c188.513524 0 341.333333 151.259429 341.333333 337.334857v424.033523A67.779048 67.779048 0 0 1 785.066667 926.47619c-37.692952 0-56.222476-18.724571-66.706286-54.613333-10.435048-35.84-36.717714-60.562286-67.096381-60.562286-30.427429 0-59.392 23.064381-69.436952 60.611048C571.830857 909.409524 550.034286 926.47619 512 926.47619c-37.692952 0-56.612571-15.11619-66.706286-54.613333-10.044952-39.448381-34.718476-60.562286-67.096381-60.562286-32.426667 0-58.61181 22.576762-69.436952 60.611048C298.032762 909.897143 276.967619 926.47619 238.933333 926.47619c-37.692952 0-68.266667-29.744762-68.266666-67.584V434.858667C170.666667 248.58819 323.876571 97.52381 512 97.52381z m136.533333 224.79238a114.102857 114.102857 0 0 0-87.673904 40.764953c-4.583619 5.461333 4.096 15.311238 9.459809 12.434286 9.703619-5.266286 20.870095-8.240762 32.670476-8.240762 37.741714 0 68.266667 30.232381 68.266667 67.437714 0 37.254095-30.524952 67.437714-68.266667 67.437714-12.092952 0-23.405714-3.120762-33.304381-8.582095-5.168762-2.925714-13.409524 7.265524-9.020952 12.53181a114.102857 114.102857 0 0 0 87.868952 41.008761c62.854095 0 113.761524-50.322286 113.761524-112.39619 0-62.073905-50.907429-112.39619-113.761524-112.396191z m-273.066666 0c-34.474667 0-65.340952 15.11619-86.211048 39.009524-4.973714 5.753905 3.413333 16.579048 9.118476 13.55581 9.45981-4.87619 20.187429-7.606857 31.597715-7.606857 37.692952 0 68.266667 30.232381 68.266666 67.437714 0 37.254095-30.573714 67.437714-68.266666 67.437714-11.751619 0-22.820571-2.925714-32.475429-8.094476-6.046476-3.218286-14.969905 5.948952-10.24 11.702857a114.102857 114.102857 0 0 0 88.210286 41.350095c62.854095 0 113.761524-50.322286 113.761523-112.39619C489.22819 372.638476 438.369524 322.31619 375.466667 322.31619z\"></path></symbol><symbol id=\"iconxuanzhuan\" viewBox=\"0 0 1024 1024\"><path d=\"M249.6 268.8l3.072 4.864 64 128a32 32 0 0 1-54.272 33.536l-3.0208-4.864-32.2048-64.3584a320 320 0 0 0 412.16 439.7056 32 32 0 1 1 25.4464 58.7264 384 384 0 0 1-503.296-509.3376l-51.2 25.5488a32 32 0 0 1-39.8848-9.4208l-3.0208-4.864a32 32 0 0 1 9.4208-39.936l4.9152-3.0208 128-64a32 32 0 0 1 39.8848 9.4208zM512 128a384 384 0 0 1 350.5664 540.9792l51.0976-25.6a32 32 0 0 1 39.936 9.4208l3.0208 4.864a32 32 0 0 1-9.4208 39.936l-4.9152 3.0208-128 64a32 32 0 0 1-39.8848-9.4208l-3.072-4.864-64-128a32 32 0 0 1 54.272-33.536l3.0208 4.864 32.256 64.3584a320 320 0 0 0-412.9792-439.296 32 32 0 1 1-25.7024-58.6752A382.7712 382.7712 0 0 1 512 128z\"></path></symbol><symbol id=\"iconyincang\" viewBox=\"0 0 1024 1024\"><path d=\"M144.2304 107.52l3.9936 3.3792 757.3504 761.2416c11.264 11.3152 11.264 29.696 0 40.96a28.672 28.672 0 0 1-36.7104 3.3792l-3.9936-3.3792-111.8208-112.3328c-73.8304 36.6592-158.5152 58.0608-241.0496 58.0608-222.72 0-460.8-155.5968-460.8-347.4944 0-100.7616 65.6384-191.488 160.256-254.976L107.52 151.8592a29.0816 29.0816 0 0 1 0-40.96 28.672 28.672 0 0 1 36.7104-3.3792z m-35.4304 403.8144c0 147.0464 197.9904 289.536 403.2 289.536 69.2736 0 137.728-16.2304 197.9904-43.3664L634.368 681.472a211.968 211.968 0 0 1-120.1664 37.0176c-115.5584 0-209.6128-91.5456-209.6128-204.9024 0-45.824 15.36-88.064 41.216-122.112L253.0304 298.1376C167.0144 353.1776 108.8 431.616 108.8 511.3344zM512 163.84c222.72 0 460.8 155.5968 460.8 347.4944 0 79.9232-41.3184 153.6-105.6256 212.2752l-40.96-41.1136c54.784-49.664 88.9856-110.0288 88.9856-171.1616 0-147.0464-197.9904-289.5872-403.2-289.5872-43.0592 0-85.8624 6.2976-126.5152 17.5616l-45.824-46.0288A538.112 538.112 0 0 1 512 163.84z m-149.76 349.696c0 80.9984 67.84 147.0464 152.0128 147.0464a155.136 155.136 0 0 0 78.4384-21.0944L387.1232 432.896a142.9504 142.9504 0 0 0-24.8832 80.6912z m152.0128-204.9024c115.5072 0 209.5616 91.5456 209.5616 204.9536 0 19.968-2.9184 39.2704-8.3456 57.4976l-49.4592-49.664 0.2048-7.8336c0-77.8752-62.72-141.9264-142.336-146.7392L512 366.5408l-50.944-51.2c16.9984-4.4032 34.816-6.656 53.1968-6.656z\"></path></symbol><symbol id=\"iconsuoding\" viewBox=\"0 0 1024 1024\"><path d=\"M513.3824 102.4c97.5872 0 181.76 62.8736 220.416 153.6h-61.5936c-30.0544-50.7392-79.872-86.1696-137.5232-93.184l-10.9056-1.024-10.3936-0.3072c-101.12 0-183.7056 86.8864-188.7744 196.096l-0.256 10.6496V449.024h502.7328c49.5616 0 90.2656 35.84 94.208 81.3568L921.6 537.6v295.424c0 46.4384-38.1952 84.5824-86.784 88.2688l-7.7312 0.3072H196.9152c-49.5616 0-90.2656-35.84-94.208-81.3568L102.4 833.024V537.6c0-46.4896 38.1952-84.6336 86.784-88.32l7.7312-0.3072H270.336V368.2304C270.336 221.44 379.136 102.4 513.3824 102.4z m313.7024 405.6576H196.9152c-15.6672 0-28.672 10.752-31.0784 24.7296l-0.4096 4.8128v295.424a30.208 30.208 0 0 0 26.368 29.1328l5.12 0.3584h630.1696c15.6672 0 28.672-10.752 31.0784-24.7296l0.4096-4.8128V537.6c0-16.3328-14.08-29.5424-31.488-29.5424z m-312.832 59.0848c14.336 0 26.3168 10.4448 28.7744 24.2176l0.512 5.3248v177.2032a29.3888 29.3888 0 0 1-29.2864 29.5424 29.3376 29.3376 0 0 1-28.7744-24.2176l-0.512-5.3248v-177.2032c0-16.3328 13.1072-29.5424 29.2864-29.5424z\"></path></symbol><symbol id=\"iconicon_fuzhi\" viewBox=\"0 0 1024 1024\"><path d=\"M810.666667 85.333333A128 128 0 0 1 938.666667 213.333333v426.666667A128 128 0 0 1 810.666667 768H768v42.666667a128 128 0 0 1-115.712 127.402666L640 938.666667h-426.666667a128 128 0 0 1-127.402666-115.712L85.333333 810.666667v-426.666667a128 128 0 0 1 115.712-127.402667L213.333333 256H256v-42.666667a128 128 0 0 1 115.712-127.402666L384 85.333333zM256 341.333333h-42.666667a42.666667 42.666667 0 0 0-41.984 34.986667L170.666667 384v426.666667a42.666667 42.666667 0 0 0 34.986666 41.984L213.333333 853.333333h426.666667a42.666667 42.666667 0 0 0 41.984-34.986666L682.666667 810.666667V768H384a128 128 0 0 1-127.402667-115.712L256 640V341.333333z m554.666667-170.666666h-426.666667a42.666667 42.666667 0 0 0-42.666667 42.666666v426.666667a42.666667 42.666667 0 0 0 42.666667 42.666667h426.666667a42.666667 42.666667 0 0 0 42.666666-42.666667v-426.666667a42.666667 42.666667 0 0 0-42.666666-42.666666z\"></path></symbol><symbol id=\"iconicon_down1\" viewBox=\"0 0 1024 1024\"><path d=\"M462.848 676.992L279.488 456.96a64 64 0 0 1 49.152-104.96h366.72a64 64 0 0 1 49.152 104.96l-183.36 220.032a64 64 0 0 1-98.304 0z\"></path></symbol><symbol id=\"iconicon_pingmuzhankai\" viewBox=\"0 0 1024 1024\"><path d=\"M672 140.8a83.2 83.2 0 0 1 83.2 83.2v576a83.2 83.2 0 0 1-83.2 83.2h-320a83.2 83.2 0 0 1-83.2-83.2v-576a83.2 83.2 0 0 1 83.2-83.2h320z m-19.2 102.4H371.2v537.6h281.6V243.2zM192 272a48 48 0 0 1 0 96h-48v288H192a48 48 0 1 1 0 96H96A48 48 0 0 1 48 704V320a48 48 0 0 1 48-48z m736 0a48 48 0 0 1 48 48v384a48 48 0 0 1-48 48H832a48 48 0 1 1 0-96h48v-288H832a48 48 0 1 1 0-96h96z\"></path></symbol>";
+    var _ICON_MAP = null;
+    // 解析出 id -> <symbol …> 标记，供下面按需内联
+    function _iconMap() {
+        if (_ICON_MAP) return _ICON_MAP;
+        _ICON_MAP = {};
+        try {
+            var re = /<symbol\s+id="([^"]+)"[^>]*>[\s\S]*?<\/symbol>/g, m;
+            while ((m = re.exec(_ICON_SPRITE))) _ICON_MAP[m[1]] = m[0];
+        } catch (e) {}
+        return _ICON_MAP;
+    }
+    // ★ 老消息只存了 `<use xlink:href="#iconxxx">`，符号定义在编辑器页面里 —— 聊天页没有，
+    //   结果是「运算框里没有运算符」。这里把引用到的符号内联进**这条消息自己的 svg**，
+    //   id 改成唯一名（ccI<随机>N）：不污染宿主页 id，也不会两条消息抢同一个符号。
+    //   （新采集的消息已自带 <defs>，这里自然什么都不做。）
+    function _inlineIcons(html) {
+        try {
+            var s = String(html || '');
+            if (!s || s.indexOf('#icon') < 0) return s;
+            var map = _iconMap();
+            var used = {}, m, re = /(?:xlink:href|href)="#(icon[A-Za-z0-9_]+)"/g;
+            while ((m = re.exec(s))) { if (map[m[1]]) used[m[1]] = 1; }
+            var keys = Object.keys(used);
+            if (!keys.length) return s;
+            var base = 'ccI' + Math.floor(Math.random() * 1000000000);
+            var defs = [];
+            for (var i = 0; i < keys.length; i++) {
+                var oid = keys[i], nid = base + (i + 1);
+                defs.push(String(map[oid]).replace('<symbol id="' + oid + '"', '<symbol id="' + nid + '"'));
+                s = s.split('"#' + oid + '"').join('"#' + nid + '"');
+            }
+            var blk = '<defs>' + defs.join('') + '</defs>';
+            if (/^\s*<svg\b/i.test(s)) s = s.replace(/(<svg\b[^>]*>)/i, '$1' + blk);
+            else s = blk + s;
+            return s;
+        } catch (e) { return html; }
+    }
+
+    // ★ 2026-09-25：同一条载荷里出现**重复 id**（旧的多段打包：每段都从 ccI0 开始）
+    //   → 所有 `<use href="#ccI0">` 都解析到第一段那张图，图标就“满天飞”。
+    //   修法：重复 id 的第 2..n 个改成唯一名，然后把 `<use>` **按文档顺序**绑定到同序的目标
+    //   （载荷就是各段按顺序拼起来的，所以同序 = 同一段）。老数据也一并救回，不用重发。
+    function _fixDupIds(html) {
+        try {
+            var s = String(html || '');
+            if (!s || s.indexOf('id="ccI') < 0) return s;
+            if (typeof document === 'undefined' || !document.body) return s;
+            var host = document.createElement('div');
+            host.setAttribute('style', 'position:absolute;left:-99999px;top:0;width:0;height:0;overflow:hidden;pointer-events:none');
+            host.innerHTML = s;
+            var seenId = {}, dupKeys = [];
+            var withId = host.querySelectorAll('[id]');
+            for (var i = 0; i < withId.length; i++) {
+                var idv = withId[i].getAttribute('id');
+                if (!idv || idv.indexOf('ccI') !== 0) continue;
+                if (seenId[idv]) { if (dupKeys.indexOf(idv) < 0) dupKeys.push(idv); }
+                else seenId[idv] = 1;
+            }
+            if (!dupKeys.length) return s;
+            var queues = {}, seq = 0;
+            for (var k = 0; k < dupKeys.length; k++) {
+                var base = dupKeys[k];
+                queues[base] = [base];
+                var all = host.querySelectorAll('[id="' + base + '"]');
+                for (var j = 1; j < all.length; j++) {
+                    var nid = base + (900000 + (++seq));
+                    all[j].setAttribute('id', nid);
+                    queues[base].push(nid);
+                }
+            }
+            var counters = {}, refs = host.querySelectorAll('use');
+            for (var r = 0; r < refs.length; r++) {
+                var h = refs[r].getAttribute('xlink:href') || refs[r].getAttribute('href') || '';
+                if (h.charAt(0) !== '#') continue;
+                var nm = h.slice(1), q = queues[nm];
+                if (!q) continue;
+                var idx = counters[nm] || 0;
+                counters[nm] = idx + 1;
+                var pick = q[Math.min(idx, q.length - 1)];
+                if (pick !== nm) {
+                    refs[r].removeAttribute('xlink:href');
+                    refs[r].setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#' + pick);
+                    try { refs[r].setAttribute('href', '#' + pick); } catch (e) {}
+                }
+            }
+            return host.innerHTML;
+        } catch (e) { return html; }
+    }
+
+    // ★ 2026-09-25：气泡里的图标引用清洗（旧消息 + 新消息都走这里）。
+    //   用户报的「积木发出去左下角有一个多余的头积木图标」，实测（项目 297795250 那条云变量脚本，
+    //   html 里 `<use xlink:href="#ccI0">` 指向一张 `<image>`——就是云变量图标 icn/24_cloudVariable）
+    //   根因：<use> 指向 <image> 时 Chrome 渲染不稳，直接画成一个**破裂图标**盖在积木上。
+    //   处理：
+    //     1) 指向本文件里没有的 id → 删；
+    //     2) 指向 <image>（编辑器里的隐藏图标精灵）→ 也删（否则气泡里凭空多出一个错位图标）；
+    //     3) 指向 <symbol>/<g>/图形 → 浏览器本来就渲染得对，不动。
+    function _fixLocalRefs(html) {
+        try {
+            var s = String(html || '');
+            if (!s || s.indexOf('<use') < 0) return s;
+            if (typeof document === 'undefined' || !document.body) return s;
+            var host = document.createElement('div');
+            host.setAttribute('style', 'position:absolute;left:-99999px;top:0;width:0;height:0;overflow:hidden;pointer-events:none');
+            host.innerHTML = s;
+            var byId = {}, withId = host.querySelectorAll('[id]');
+            for (var i = 0; i < withId.length; i++) byId[withId[i].getAttribute('id')] = withId[i];
+            var changed = 0;
+            var uses = Array.prototype.slice.call(host.querySelectorAll('use'));
+            for (var j = 0; j < uses.length; j++) {
+                var u = uses[j];
+                var h = u.getAttribute('xlink:href') || u.getAttribute('href') || '';
+                if (h.charAt(0) !== '#') continue;
+                var t = byId[h.slice(1)];
+                if (!t) { try { if (u.parentNode) { u.parentNode.removeChild(u); changed++; } } catch (e) {} continue; }
+                // ★ 2026-09-25：指向 <symbol>/<g>/形状的引用浏览器本来就渲染得对，不动。
+                if (/^(symbol|g|path|circle|rect|ellipse|polygon|polyline|line)$/i.test(String(t.tagName || ''))) continue;
+                // ★ 2026-09-25：指向 <image> 的**不是**垃圾 —— 那是正经图标（发送端给重复图标去重时
+                //   就是存成 `<image id="ccIN">` + 其它位置 `<use href="#ccIN">`）。之前在这里一律删，
+                //   直接把重复位置的图标全删没了（用户报的「发出去的积木丢失了物理/云/其它图标」）。
+                //   另外：<use> 指向 <image> 时目标会连带自己的 transform 一起克隆，若 <use> 上也抄了一份
+                //   transform 就是双重变换（图标偏位）。所以这里**用目标 <image> 本体替换 <use>**，
+                //   并且不继承 <use> 的 transform —— 渲染结果和第一处一模一样、位置也对。
+                if (String(t.tagName || '').toLowerCase() === 'image') {
+                    try {
+                        var g2 = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                        var cp = t.cloneNode(true);
+                        try { cp.removeAttribute('id'); } catch (e) {}
+                        g2.appendChild(cp);
+                        u.parentNode.replaceChild(g2, u); changed++;
+                    } catch (e) {}
+                    continue;
+                }
+                try { if (u.parentNode) { u.parentNode.removeChild(u); changed++; } } catch (e) {}
+            }
+            return changed ? host.innerHTML : s;
+        } catch (e) { return html; }
+    }
+
+    // 气泡里的积木：优先用积木自己的 CSS（class + 规则），没 CSS 时才退回内联样式
+    // ★ 2026-09-24：只有 SVG 碎片没有外层 <svg> 时，HTML 里根本不渲染 → 一片空白。
+    //   而且碎片的坐标是「画布用户坐标」（可能远离原点），猜 viewBox 会裁成空白。
+    //   做法：挂到一个隐形宿主里，用 getBBox() 量真实范围再定 viewBox，并回写修正后的尺寸。
+    var _SVGNS = 'http://www.w3.org/2000/svg';
+    var _FRAG_RE = /^\s*<(g|path|rect|circle|ellipse|line|polyline|polygon|text|image|use|defs|tspan|clipPath|linearGradient|radialGradient|mask|filter)\b/i;
+    function _simpleWrap(s, w, h) {
+        var W = Math.max(1, Number(w) || 100), H = Math.max(1, Number(h) || 100);
+        return '<svg xmlns="' + _SVGNS + '" width="' + W + '" height="' + H +
+            '" viewBox="0 0 ' + W + ' ' + H + '" style="overflow:visible;display:block">' + s + '</svg>';
+    }
+    function _ensureSvgWrap(clean, w, h) {
+        try {
+            var s = String(clean || '');
+            if (!s || /^\s*<svg\b/i.test(s)) return { html: s, w: w, h: h };
+            if (!_FRAG_RE.test(s)) return { html: s, w: w, h: h };
+            if (typeof document === 'undefined' || !document.body) return { html: _simpleWrap(s, w, h), w: w, h: h };
+            var host = document.createElement('div');
+            host.setAttribute('style', 'position:absolute;left:-99999px;top:0;width:0;height:0;overflow:hidden;pointer-events:none');
+            var svg = document.createElementNS(_SVGNS, 'svg');
+            svg.setAttribute('xmlns', _SVGNS);
+            svg.setAttribute('style', 'position:absolute;left:0;top:0;overflow:visible');
+            try { svg.innerHTML = s; } catch (e) { return { html: _simpleWrap(s, w, h), w: w, h: h }; }
+            host.appendChild(svg);
+            document.body.appendChild(host);
+            var bb = null;
+            try { if (svg.getBBox) bb = svg.getBBox(); } catch (e) { bb = null; }
+            try { document.body.removeChild(host); } catch (e) {}
+            if (!bb || !(bb.width > 0) || !(bb.height > 0)) return { html: _simpleWrap(s, w, h), w: w, h: h };
+            var pad = 2;
+            var x = Math.floor(bb.x - pad), y = Math.floor(bb.y - pad);
+            var W = Math.ceil(bb.width + pad * 2), H = Math.ceil(bb.height + pad * 2);
+            W = Math.min(9000, Math.max(1, W)); H = Math.min(9000, Math.max(1, H));
+            return {
+                html: '<svg xmlns="' + _SVGNS + '" width="' + W + '" height="' + H + '" viewBox="' + x + ' ' + y +
+                    ' ' + W + ' ' + H + '" style="overflow:visible;display:block">' + s + '</svg>',
+                w: W, h: H
+            };
+        } catch (e) { return { html: String(clean || ''), w: w, h: h }; }
+    }
+
+    function blockBubbleHtml(block, opt) {
+        try {
+            if (!block || !block.html) return '';
+            var clean = _inlineIcons(sanitizeBlockHtml(block.html));
+            clean = _fixDupIds(clean);
+            clean = _fixLocalRefs(clean);
+            if (!clean) return '';
+            var css = sanitizeBlockCss(block.css);
+            var w = Math.max(1, Math.min(8000, Number(block.w) || 0));
+            var h = Math.max(1, Math.min(8000, Number(block.h) || 0));
+            var _wr = _ensureSvgWrap(clean, w, h);
+            clean = _wr.html; w = Math.max(1, Math.min(8000, Number(_wr.w) || w)); h = Math.max(1, Math.min(8000, Number(_wr.h) || h));
+            var inner = (css ? '<style>' + css + '</style>' : '') + clean;
+            // ★ 共享样式表模式：注入一次托管 CSS（域名白名单，防外人塞地址）+ 把主题变量写在本包裹上（作用域隔离）
+            var _cssUrl = '';
+            try {
+                if (block.cssUrl && new RegExp('^https://' + CC_HOST_ESC + '/[A-Za-z0-9._-]{1,64}\.css$').test(String(block.cssUrl))) _cssUrl = String(block.cssUrl);
+            } catch (e) {}
+            if (_cssUrl) _ensureBlocksCss(_cssUrl);
+            var _vars = '';
+            try {
+                if (block.cssVars) {
+                    _vars = String(block.cssVars).split(';').filter(function (d) {
+                        return /^--[A-Za-z0-9_-]{1,40}\s*:\s*[^;{}<>"']{1,60}$/.test(String(d).trim());
+                    }).join(';').slice(0, 2000);
+                }
+            } catch (e) {}
+            if (!w || !h) return '<div class="cm-block-wrap"><div class="cm-block-inner">' + inner + '</div></div>';
+            var max = 208, maxH = 320;          // 高度也限：长脚本不能把气泡撑成一根长条
+            var k = Math.min(1, max / w, maxH / h);
+            var boxW = Math.round(w * k), boxH = Math.round(h * k);
+            // data-w/h：供全屏预览用原始尺寸（不丢精度）；点击整个气泡图打开预览
+            // ★ 2026-09-25：「放入积木」只有 K4 能用（社区/官网侧一律不出现）
+            var _allowIns = (opt && typeof opt.allowInsert === 'boolean') ? opt.allowInsert : _insertEnabled;
+            var ins = '';
+            if (block.xml && _allowIns) {
+                var xid = _xmlRef(block.xml, block.vars);
+                if (xid) ins = '<button type="button" class="cm-block-insert" data-xml-id="' + xid + '" title="把这段积木插入当前代码页">' +
+                    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg><span>放入积木</span></button>';
+            }
+            return '<div class="cm-block-wrap" data-w="' + w + '" data-h="' + h + '" role="button" tabindex="0" title="点击查看完整积木" style="width:' + boxW + 'px;height:' + boxH + 'px;' + (_vars ? _vars + ';' : '') + '">' +
+                '<div class="cm-block-inner" style="width:' + w + 'px;height:' + h + 'px;transform:scale(' + (Math.round(k * 10000) / 10000) + ');transform-origin:0 0;">' + inner + '</div></div>' + ins;
+        } catch (e) { return ''; }
+    }
+
+    // ===== 积木全屏预览（点气泡里的积木 → 遮罩 + 拖动平移 / 滚轮缩放 / 自动适应）=====
+    var _bpEl = null, _bpState = { k: 1, x: 0, y: 0, w: 1, h: 1 }, _bpSrcBtn = null;
+    var _BP_ICON = {
+        out: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
+        in: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"></line><line x1="12" y1="5" x2="12" y2="19"></line></svg>',
+        fit: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg>',
+        ins: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg>',
+        close: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>'
+    };
+    function _bpApply() {
+        try {
+            var pan = _bpEl.querySelector('.cc-bp-pan');
+            pan.style.transform = 'translate(' + _bpState.x + 'px,' + _bpState.y + 'px) scale(' + _bpState.k + ')';
+        } catch (e) {}
+    }
+    function _bpZoom(f, cx, cy) {
+        try {
+            var k0 = _bpState.k, k1 = Math.max(0.12, Math.min(8, k0 * f));
+            var r = _bpEl.querySelector('.cc-bp-stage').getBoundingClientRect();
+            if (typeof cx === 'number' && typeof cy === 'number') {
+                _bpState.x = (cx - r.left) - (k1 / k0) * ((cx - r.left) - _bpState.x);
+                _bpState.y = (cy - r.top) - (k1 / k0) * ((cy - r.top) - _bpState.y);
+            }
+            _bpState.k = k1;
+            _bpApply();
+        } catch (e) {}
+    }
+    function _bpFit() {
+        try {
+            var r = _bpEl.querySelector('.cc-bp-stage').getBoundingClientRect();
+            var k = Math.min(1, (r.width - 48) / _bpState.w, (r.height - 48) / _bpState.h);
+            if (!(k > 0)) k = 1;
+            _bpState.k = k;
+            _bpState.x = Math.max(12, (r.width - _bpState.w * k) / 2);
+            _bpState.y = Math.max(12, (r.height - _bpState.h * k) / 2);
+            _bpApply();
+        } catch (e) {}
+    }
+    function _ensurePreview() {
+        if (_bpEl && document.getElementById('cc-block-preview')) return _bpEl;
+        var ov = document.createElement('div');
+        ov.id = 'cc-block-preview';
+        ov.innerHTML =
+            '<div class="cc-bp-bar"><div class="cc-bp-title">积木预览</div><div class="cc-bp-tools">' +
+            '<button type="button" class="cc-bp-btn cc-bp-ins-btn" data-act="insert" title="把这段积木插入当前代码页">' + _BP_ICON.ins + '<span>放入积木</span></button>' +
+            '<button type="button" class="cc-bp-btn" data-act="out" title="缩小">' + _BP_ICON.out + '</button>' +
+            '<button type="button" class="cc-bp-btn" data-act="in" title="放大">' + _BP_ICON.in + '</button>' +
+            '<button type="button" class="cc-bp-btn" data-act="fit" title="适应窗口">' + _BP_ICON.fit + '</button>' +
+            '<button type="button" class="cc-bp-btn" data-act="close" title="关闭">' + _BP_ICON.close + '</button>' +
+            '</div></div><div class="cc-bp-stage"><div class="cc-bp-pan"></div></div>' +
+            '<div class="cc-bp-hint">拖动平移 · 滚轮缩放 · Esc 关闭</div>';
+        (document.body || document.documentElement).appendChild(ov);
+        _bpEl = ov;
+        var stage = ov.querySelector('.cc-bp-stage');
+        ov.addEventListener('click', function (e) {
+            var t = e.target;
+            var act = t && t.closest ? t.closest('[data-act]') : null;
+            if (act) {
+                var a = act.getAttribute('data-act');
+                if (a === 'insert') { if (_bpSrcBtn) { try { _bpSrcBtn.click(); } catch (err) {} } return; }
+                if (a === 'close') { blockPreviewClose(); return; }
+                if (a === 'in') { _bpZoom(1.25); return; }
+                if (a === 'out') { _bpZoom(0.8); return; }
+                if (a === 'fit') { _bpFit(); return; }
+            }
+            if (t === ov || (t.closest && t.closest('.cc-bp-bar') && !t.closest('.cc-bp-btn'))) blockPreviewClose();   // 只点背景/顶栏空白关闭（点舞台是平移，不能关）
+        });
+        var dragging = false, sx = 0, sy = 0, moved = 0;
+        stage.addEventListener('pointerdown', function (e) {
+            dragging = true; moved = 0; sx = e.clientX - _bpState.x; sy = e.clientY - _bpState.y;
+            try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+        });
+        stage.addEventListener('pointermove', function (e) {
+            if (!dragging) return;
+            moved += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0);
+            _bpState.x = e.clientX - sx; _bpState.y = e.clientY - sy; _bpApply();
+        });
+        stage.addEventListener('pointerup', function (e) {
+            dragging = false;
+            try { stage.releasePointerCapture(e.pointerId); } catch (err) {}
+        });
+        stage.addEventListener('wheel', function (e) { e.preventDefault(); _bpZoom(e.deltaY < 0 ? 1.12 : 0.89, e.clientX, e.clientY); }, { passive: false });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && ov.classList.contains('cc-bp-open')) blockPreviewClose();
+        });
+        return ov;
+    }
+    function blockPreviewOpen(innerEl, w, h, srcBtn) {
+        try {
+            if (!innerEl) return;
+            var ov = _ensurePreview();
+            // ★ 2026-09-25（用户要求）：老消息没带积木数据时不再弹提示文字，直接把「放入积木」按钮隐藏。
+            try {
+                _bpSrcBtn = srcBtn || null;
+                var ib = ov.querySelector('.cc-bp-ins-btn');
+                if (ib) ib.style.display = (_bpSrcBtn && _insertEnabled) ? '' : 'none';
+            } catch (e) {}
+            var pan = ov.querySelector('.cc-bp-pan');
+            pan.innerHTML = '';
+            var clone = innerEl.cloneNode(true);
+            clone.style.transform = '';   // 去掉气泡里那份 scale，预览按原始尺寸
+            pan.appendChild(clone);
+            var wr = innerEl.getBoundingClientRect();
+            _bpState.w = Math.max(1, Number(w) || wr.width || 1);
+            _bpState.h = Math.max(1, Number(h) || wr.height || 1);
+            ov.classList.add('cc-bp-open');
+            document.documentElement.style.overflow = 'hidden';
+            _bpFit();
+        } catch (e) {}
+    }
+    function blockPreviewClose() {
+        try {
+            if (_bpEl) _bpEl.classList.remove('cc-bp-open');
+            document.documentElement.style.overflow = '';
+        } catch (e) {}
+    }
+    // 委派：点气泡里的积木就开预览（一次安装，后面新渲染的消息自动生效）
+    if (typeof document !== 'undefined' && document.addEventListener && !window.__ccBlockPreviewHooked) {
+        window.__ccBlockPreviewHooked = true;
+        document.addEventListener('click', function (e) {
+            var t = e.target;
+            if (!t || !t.closest) return;
+            if (t.closest('#cc-block-preview')) return;
+            var wrap = t.closest('.cm-block-wrap');
+            if (!wrap) return;
+            var inner = wrap.querySelector('.cm-block-inner');
+            if (!inner) return;
+            e.preventDefault();
+            e.stopPropagation();
+            blockPreviewOpen(inner, wrap.getAttribute('data-w'), wrap.getAttribute('data-h'),
+                wrap.parentElement ? wrap.parentElement.querySelector('.cm-block-insert') : null);
+        }, true);
+    }
+
+    // ===== 消息气泡：唯一定义处 =====
+    // foot（时间 / 引用 / 撤回 / 举报）**永远**在 .cm-msg-bubble 外面，这是硬约定。
+    // o = { mine, avatar, name, body, foot, block }
+    function msgBlockHtml(o) {
+        o = o || {};
+        var _body = (o.body || '');
+        if (o.block) _body = blockBubbleHtml(o.block) + _body;
+        /* ★ dev329：o.ctx = { mine, canRecall, canReport, msg } ——
+           有它就在气泡上挂数据标记，配合各端的容器级 contextmenu 委托
+           （_cmBindMsgCtx）打开统一右键菜单。foot 只留时间/已读。 */
+        var _ctxAttrs = '';
+        if (o.ctx && o.ctx.msg && o.ctx.msg.id) {
+            var _m = o.ctx.msg;
+            _ctxAttrs = ' data-ctx-mid="' + escHtml(String(_m.id)) + '"' +
+                ' data-ctx-mine="' + (o.ctx.mine ? '1' : '0') + '"' +
+                ' data-ctx-recall="' + (o.ctx.canRecall ? '1' : '0') + '"' +
+                ' data-ctx-report="' + (o.ctx.canReport ? '1' : '0') + '"';
+        }
+        return '<div class="cm-msg' + (o.mine ? ' cm-msg-mine' : '') + '"' + _ctxAttrs + '>' +
+            '<div class="cm-msg-row">' + (o.avatar || '') +
+            '<div class="cm-msg-bubble"><div class="cm-msg-name">' + (o.name || '') + '</div>' +
+            _body + '</div></div>' +
+            '<div class="cm-msg-foot">' + (o.foot || '') + '</div>' +
+            '</div>';
+    }
+
+    // ===== 通知 → 落地页 =====
+    // 协作类通知一律指向招募页的对应子路由（/recruit/mine、/recruit/apps），
+    // 以前 application_received 落到首页、rejected 落到帖子详情，点进来"不跳转到对应页面"。
+    //
+    // ★ wr58（2026-10-15，用户报「消息中心通知按钮跳转不正确」）：
+    //   ① 论坛审核/点赞/评论、作品点评、招募帖互动、开源积木互动（forum_mod_ok /
+    //      forum_like / forum_fav / forum_comment / review_like / review_comment /
+    //      recruit_comment / recruit_like / osb_like / osb_comment / osb_get /
+    //      collab_leave）以前**没有映射**，全落兜底 /recruit/apps（点「帖子过审」
+    //      通知跳去协作申请页）——按类型补全。
+    //   ② 服务器侧这些通知的 link/postLink 是 '/forum/xxx' **相对路径**，而
+    //      data-link 的消费是 window.open(link)：在 shequ.codemao.cn / K4 页面上
+    //      相对路径会解析到宿主域名 ⇒ 404。凡相对路径一律拼 SITE 绝对化。
+    function _absNotifUrl(u, fallback) {
+        if (!u) return fallback || '';
+        u = String(u);
+        if (/^https?:\/\//i.test(u) || u.indexOf('#') === 0) return u;
+        return u.indexOf('/') === 0 ? (SITE + u) : (SITE + '/' + u);
+    }
+    // ★ wr58b：论坛帖路由是 /forum/p/{id}，而服务器历史通知 link 是 /forum/{id}（缺 /p）
+    //   ⇒ 打开 404。规范化：forum/{id} → forum/p/{id}，已是 forum/p/ 的不动。
+    function _forumPostUrl(u) {
+        var s = _absNotifUrl(u, '');
+        if (!s) return s;
+        return s.replace(/(https?:\/\/[^\/]+)?\/forum\/(?!p\/)(?=[^\/]+)/, function (m, origin) {
+            return (origin || '') + '/forum/p/';
+        });
+    }
+    function notifLink(n) {
+        n = n || {};
+        // ★ dev335：站点公告通知 → 跳到公告自带的链接（管理员发布时填的，缺省为官网首页）
+        if (n.type === 'site_notice') return _absNotifUrl(n.link, SITE + '/index-spa.html');
+        // ★ 2026-09-25：「我的积木」相关通知 → 交给扩展打开自带 SPA 页（页面无法直接跳到 chrome-extension://，
+        //   所以统一用 #myb-share 标记，由 K4 / 社区侧模块拦下点击）。
+        if (n.type === 'myb_share_used' || n.type === 'myb_share_expiring') return '#myb-share';
+        var base = SITE;
+        if (n.type === 'report_result' || n.type === 'report_warn' || n.type === 'punish_muted' || n.type === 'punish_banned'
+            || n.type === 'punish_lifted' || n.type === 'report_appeal' || n.type === 'report_appeal_result') return base + '/reports/';
+        if (n.type === 'recruit_approved') return _absNotifUrl(n.inviteUrl, base + '/recruit/mine');
+        if (n.type === 'recruit_rejected') return base + '/recruit/mine';
+        if (n.type === 'application_received') return base + '/recruit/apps';
+        // wr58：邀请码缺失是「某个招募帖」的提醒（postLink 指向该帖）⇒ 帖子详情优先
+        if (n.type === 'invite_code_missing') return _absNotifUrl(n.postLink || n.link, base + '/recruit/apps');
+        // ★ wr58：内容互动类 → 对应帖子详情页（相对路径绝对化）
+        if (n.type === 'home_sub_approved' || n.type === 'home_sub_rejected' || n.type === 'reply' || n.type === 'share_join'
+            || n.type === 'forum_mod_ok' || n.type === 'forum_mod_reject' || n.type === 'forum_mod_down'
+            || n.type === 'forum_like' || n.type === 'forum_fav' || n.type === 'forum_comment'
+            || n.type === 'review_like' || n.type === 'review_comment'
+            || n.type === 'recruit_comment' || n.type === 'recruit_like'
+            || n.type === 'osb_like' || n.type === 'osb_comment' || n.type === 'osb_get'
+            || n.type === 'collab_leave') {
+            var _pl = n.postLink || n.link;
+            if (_pl) return _forumPostUrl(_pl);
+        }
+        // ★ wr58b：账号/管理类（线上服务器新类型，WR 兜底会错跳协作申请页）
+        //   admin_security / storage_apply → 管理面板；storage_ok / storage_no → 账号设置页
+        if (n.type === 'admin_security' || n.type === 'storage_apply') return base + '/admin';
+        if (n.type === 'storage_ok' || n.type === 'storage_no') return base + '/profile/settings';
+        // 其他无专属链接的通知 → 协作申请页（不再使用旧的 msgcenter 弹窗）
+        var notifId = n.appId || n.id || (n.type + '_' + (n.postId || '') + '_' + (n.createdAt || ''));
+        if (notifId) return base + '/recruit/apps';
+        if (n.postLink) return _absNotifUrl(n.postLink, base);
+        if (n.link) return _absNotifUrl(n.link, base);
+        return base;
+    }
+
+    /* ══════════════════════════════════════════════════════════════
+       ★★★ dev329 消息右键菜单（全端统一：content.js / kitten4-collab.js）
+       黑色浮层 · SVG 线性图标 · 入场动画 · hover 只做亮度不变色。
+       openMsgCtxMenu(e, msg, actions) —— actions: { mine, canRecall,
+         canReport, onRecall, onReport, onQuote, channel }
+       生命周期：点任意处/滚动/ESC/窗口失焦关闭；同一时刻只有一个。
+       ══════════════════════════════════════════════════════════════ */
+    var _msgCtxEl = null;
+    function _ctxClose() {
+        if (_msgCtxEl) { try { _msgCtxEl.remove(); } catch (e) {} _msgCtxEl = null; }
+        try { document.removeEventListener('click', _ctxOnDocClick, true); } catch (e) {}
+        try { window.removeEventListener('blur', _ctxClose); } catch (e) {}
+    }
+    function _ctxOnDocClick(e) {
+        if (_msgCtxEl && _msgCtxEl.contains(e.target)) return;
+        _ctxClose();
+    }
+    function _ctxSvg(name) {
+        /* lucide 线性图标 14px / stroke 1.8 —— 与面板图标同一套语言 */
+        var p = {
+            quote: '<path d="M10 11H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v6a4 4 0 0 1-4 4"/><path d="M20 11h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v6a4 4 0 0 1-4 4"/>',
+            recall: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+            report: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/>',
+            copy: '<rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
+        }[name] || '';
+        return '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
+    }
+    function openMsgCtxMenu(e, msg, actions) {
+        if (!msg) return;
+        _ctxClose();
+        if (e && e.preventDefault) e.preventDefault();
+        if (e && e.stopPropagation) e.stopPropagation();
+        var menu = document.createElement('div');
+        menu.id = 'cm-msg-ctx';
+        var _quote = actions.onQuote && msg.id;
+        var _recall = actions.canRecall && msg.id;
+        var _report = actions.canReport && msg.id;
+        var _copy = actions.onCopy !== false;   // 默认给复制
+        if (!_quote && !_recall && !_report && !_copy) return;
+        function _item(label, svgName, danger, fn, done) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'cm-ctx-item' + (danger ? ' cm-ctx-danger' : '') + (done ? ' cm-ctx-done' : '');
+            b.innerHTML = _ctxSvg(svgName) + '<span>' + escHtml(label) + '</span>';
+            b.onclick = function (ev) {
+                ev.stopPropagation();
+                _ctxClose();
+                try { fn(); } catch (e2) {}
+            };
+            menu.appendChild(b);
+        }
+        if (_quote) _item('引用', 'quote', false, function () { actions.onQuote(msg); });
+        if (_copy) _item('复制', 'copy', false, function () {
+            var t = String((actions.copyText != null ? actions.copyText : (msg.origText || msg.text || '')) || '');
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t);
+                else {
+                    var ta = document.createElement('textarea');
+                    ta.value = t; ta.style.cssText = 'position:fixed;opacity:0;';
+                    document.body.appendChild(ta); ta.select();
+                    try { document.execCommand('copy'); } catch (e3) {}
+                    ta.remove();
+                }
+            } catch (e4) {}
+        });
+        if (_recall || _report) { var sep = document.createElement('div'); sep.className = 'cm-ctx-sep'; menu.appendChild(sep); }
+        if (_recall) _item('撤回', 'recall', false, function () { actions.onRecall(msg); });
+        if (_report) _item('举报', 'report', true, function () { actions.onReport(msg); });
+        document.body.appendChild(menu);
+        /* 定位：优先鼠标右下方，右/下越界则翻转（菜单纯尺寸自算，不占布局） */
+        var mw = menu.offsetWidth || 128, mh = menu.offsetHeight || 40;
+        var x = (e && e.clientX) || 0, y = (e && e.clientY) || 0;
+        if (x + mw + 8 > window.innerWidth) x = Math.max(4, window.innerWidth - mw - 8);
+        if (y + mh + 8 > window.innerHeight) y = Math.max(4, window.innerHeight - mh - 8);
+        menu.style.left = x + 'px';
+        menu.style.top = y + 'px';
+        _msgCtxEl = menu;
+        /* 关闭时机：下一次点击（捕获阶段先于菜单内部 onclick 执行？
+           不会 —— contains(e.target) 命中菜单内部时直接返回） */
+        setTimeout(function () {
+            document.addEventListener('click', _ctxOnDocClick, true);
+            window.addEventListener('blur', _ctxClose);
+        }, 0);
+    }
+
+    window.CCShared = {
+        SITE: SITE,
+        escHtml: escHtml,
+        safeImg: safeImg,
+        formatTime: formatTime,
+        quoteSummary: quoteSummary,
+        quoteHtml: quoteHtml,
+        quoteBtnHtml: quoteBtnHtml,
+        openMsgCtxMenu: openMsgCtxMenu,
+        msgBlockHtml: msgBlockHtml,
+        sanitizeBlockHtml: sanitizeBlockHtml,
+        sanitizeBlockCss: sanitizeBlockCss,
+        blockBubbleHtml: blockBubbleHtml,
+        setInsertEnabled: setInsertEnabled,
+        insertEnabled: insertEnabled,
+        _fixLocalRefs: _fixLocalRefs,
+        _fixDupIds: _fixDupIds,
+        blockXmlOf: blockXmlOf,
+        blockVarsOf: blockVarsOf,
+        blockPreviewOpen: blockPreviewOpen,
+        blockPreviewClose: blockPreviewClose,
+        notifLink: notifLink
+    };
+})();
+
+// ============================================================================
+// 论坛 SPA（2026-10-17）：面板一级「论坛」标签共用
+// content.js 主面板（社区/官网侧）与 kitten4-collab.js K4 面板都调 window.__ccMountForum(box)
+// 数据：官网 /api/forum/posts（sort=all / featured / hot_today），点卡片直达官网帖子页
+// ============================================================================
+(function () {
+    'use strict';
+    if (window.__ccMountForum) return;
+    var SITE = (window.CCShared && window.CCShared.SITE) || CC_SERVER + '';
+    function E(s) { return window.CCShared ? window.CCShared.escHtml(s) : String(s == null ? '' : s); }
+
+    var SUBTABS = [
+        { k: 'all', t: '全部' },
+        { k: 'featured', t: '精选贴' },
+        { k: 'hot_today', t: '今日热帖' }
+    ];
+
+    function ago(ts) {
+        try {
+            var s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+            if (s < 60) return '刚刚';
+            if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
+            if (s < 86400) return Math.floor(s / 3600) + ' 小时前';
+            if (s < 86400 * 30) return Math.floor(s / 86400) + ' 天前';
+            return new Date(ts).toLocaleDateString('zh-CN');
+        } catch (e) { return ''; }
+    }
+
+    function paintSubtabs(box) {
+        var cur = box.getAttribute('data-fm-sort') || 'all';
+        box.querySelectorAll('.cc-fm-subtab').forEach(function (el) {
+            var on = el.getAttribute('data-sort') === cur;
+            el.classList.toggle('cc-fm-subtab-active', on);
+            el.style.borderBottomColor = on ? 'var(--theme-accent)' : 'transparent';
+            el.style.color = on ? 'var(--theme-accent)' : '#888';
+            el.style.fontWeight = on ? '500' : '400';
+        });
+    }
+
+    function absUrl(u) {
+        var s = String(u || '');
+        if (!s) return '';
+        if (s.charAt(0) === '/') return SITE + s;   // 论坛图床等本站相对路径 → 官网绝对地址（面板跑在别的域名下）
+        return s;
+    }
+
+    function cardHtml(p, sort) {
+        var tags = '';
+        if (p.pinned) tags += '<span style="font-size:9.6px;padding:1px 5px;border-radius:6px;background:rgba(45,212,191,0.15);color:#0d9488;flex-shrink:0;font-weight:600;">置顶</span>';
+        if (p.featured) tags += '<span style="font-size:9.6px;padding:1px 5px;border-radius:6px;background:rgba(245,158,11,0.15);color:#b45309;flex-shrink:0;font-weight:600;">精选</span>';
+        var cover = p.cover
+            ? '<img src="' + E(absUrl(p.cover)) + '" style="width:64px;height:48px;object-fit:cover;border-radius:7px;flex-shrink:0;display:block;background:#f0f2f5;" loading="lazy" data-cc-imgfb="hide">'
+            : '';
+        var stat = '';
+        if (String(sort) === 'hot_today') stat = '今日 ' + (p.todayLikes || 0) + ' 赞 · ';
+        var avatar = p.authorAvatar
+            ? '<img src="' + E(absUrl(p.authorAvatar)) + '" style="width:16px;height:16px;border-radius:50%;object-fit:cover;flex-shrink:0;display:block;" loading="lazy" data-cc-imgfb="hide">'
+            : '<span style="width:16px;height:16px;border-radius:50%;background:rgba(45,212,191,0.2);color:#0d9488;font-size:9px;line-height:16px;text-align:center;flex-shrink:0;display:inline-block;">' + E((p.authorName || '?').charAt(0)) + '</span>';
+        return '<div class="cm-recruit-mini-card cc-fm-card" data-pid="' + E(p.id) + '" style="margin-bottom:8px;">' +
+            '<div style="display:flex;gap:8px;">' +
+            '<div style="flex:1;min-width:0;">' +
+            '<div style="display:flex;align-items:center;gap:4px;margin-bottom:3px;">' +
+            '<div class="cc-fm-title" style="flex:1;min-width:0;font-weight:600;font-size:12.8px;color:#1b2430;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + E(p.title || '(无标题)') + '</div>' + tags +
+            '</div>' +
+            '<div class="cc-fm-excerpt" style="color:#5b6472;font-size:10.4px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-bottom:5px;">' + E(p.excerpt || '') + '</div>' +
+            '<div class="cc-fm-meta" style="display:flex;align-items:center;gap:5px;color:#5b6472;font-size:10.4px;">' + avatar +
+            '<span style="max-width:72px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + E(p.authorName || '匿名') + '</span>' +
+            (p.sectionName ? '<span style="font-size:9px;padding:1px 5px;border-radius:6px;background:rgba(45,212,191,0.1);color:#0d9488;flex-shrink:0;">' + E(p.sectionName) + '</span>' : '') +
+            '<span style="flex:1;"></span>' +
+            '<span style="flex-shrink:0;color:#8a93a3;">' + stat + (p.likeCount || 0) + ' 赞 · ' + (p.commentCount || 0) + ' 评 · ' + ago(p.createdAt) + '</span>' +
+            '</div></div>' + cover +
+            '</div></div>';
+    }
+    function box_sort(box) { return box.getAttribute('data-fm-sort') || 'all'; }
+
+    function load(box) {
+        var body = box.querySelector('.cc-forum-body');
+        if (!body) return;
+        var sort = box_sort(box);
+        body.innerHTML = '<div style="text-align:center;color:#999;padding:20px;font-size:12px;">加载中...</div>';
+        fetch(SITE + '/api/forum/posts?sort=' + encodeURIComponent(sort) + '&size=30', { method: 'GET', cache: 'no-store' })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                if (!body.isConnected) return;
+                if (!data || !data.success) { body.innerHTML = '<div style="text-align:center;color:#999;padding:20px;font-size:12px;">' + E((data && data.msg) || '加载失败，请稍后重试') + '</div>'; return; }
+                var posts = data.posts || [];
+                if (!posts.length) {
+                    var empty = sort === 'featured' ? '还没有精选贴，去官网看看帖子吧' : (sort === 'hot_today' ? '今天还没有热帖，去官网给好帖点个赞' : '还没有帖子，来官网发第一帖');
+                    body.innerHTML = '<div style="text-align:center;color:#999;padding:24px 12px;font-size:12px;line-height:1.6;">' + empty + '</div>';
+                    return;
+                }
+                body.innerHTML = posts.map(function (p) { return cardHtml(p, sort); }).join('');
+                body.querySelectorAll('.cc-fm-card').forEach(function (card) {
+                    card.onclick = function () {
+                        window.open(SITE + '/forum/p/' + encodeURIComponent(card.getAttribute('data-pid')), '_blank');
+                    };
+                });
+            })
+            .catch(function () {
+                if (body.isConnected) body.innerHTML = '<div style="text-align:center;color:#999;padding:20px;font-size:12px;">加载失败，请检查网络后重试</div>';
+            });
+    }
+
+    window.__ccMountForum = function (box) {
+        if (!box) return;
+        if (!box.getAttribute('data-fm-init')) {
+            box.setAttribute('data-fm-init', '1');
+            box.setAttribute('data-fm-sort', 'all');
+            box.innerHTML =
+                '<div class="cm-glass-bar cc-fm-subtabs" style="display:flex;border-bottom:1px solid #e8eaed;flex-shrink:0;">' +
+                SUBTABS.map(function (t) {
+                    return '<span class="cc-fm-subtab" data-sort="' + t.k + '" style="flex:1;padding:5px 4px;text-align:center;font-size:11.52px;cursor:pointer;border-bottom:2px solid transparent;color:#888;">' + t.t + '</span>';
+                }).join('') +
+                '</div>' +
+                '<div class="cc-forum-body" style="flex:1;overflow-y:auto;overflow-x:hidden;padding:10px;box-sizing:border-box;"></div>';
+            box.querySelector('.cc-fm-subtabs').addEventListener('click', function (ev) {
+                var t = ev.target && ev.target.closest ? ev.target.closest('.cc-fm-subtab') : null;
+                if (!t || !box.contains(t)) return;
+                box.setAttribute('data-fm-sort', t.getAttribute('data-sort') || 'all');
+                paintSubtabs(box);
+                load(box);
+            });
+        }
+        paintSubtabs(box);
+        load(box);
+    };
+})();
