@@ -8,7 +8,7 @@
    就能确认当前加载的到底是哪一版。 */
 /* 用 typeof 兜底：这个文件可能跑在 content script（有 window），
    万一被当 service worker 加载也不会抛 "window is not defined"。 */
-try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev361-bind-secret-anti-impersonation'; } catch (e) {}
+try { (typeof window !== 'undefined' ? window : self).__CC_BUILD__ = 'dev363-onboard-identity-fix'; } catch (e) {}
 /* ★ dev301：把诊断接口挂到【最外层】，不依赖后面那个 IIFE 是否执行成功。
    之前 window.__ccDiag 报 "is not a function"，有两种可能：
      ① 页面没刷新（content script 还是旧的）
@@ -111,7 +111,20 @@ try {
             var store = t.closest('[data-cc-open-store]');
             if (store) {
                 e.preventDefault(); e.stopPropagation();
-                try { window.open('https://microsoftedge.microsoft.com/addons/detail/chcemeffmjfjcmekjdoobbbbhficellf', '_blank'); } catch (err) {}
+                /* ★ dev367：更新下载一律指向【CodeChat 镜像】（自有服务器），
+                   商店安装者才跳商店页 —— 不再硬编码商店页，也不再跳 GitHub。 */
+                var _dlUrl = (typeof CC_DOWNLOAD_URL !== 'undefined' && CC_DOWNLOAD_URL) ? CC_DOWNLOAD_URL : '';
+                if (!_dlUrl) {
+                    try {
+                        var _inst = '';
+                        if (chrome.management && chrome.management.getSelf) {
+                            /* 同步拿不到 installType 时，默认给开源版镜像地址 */
+                            _dlUrl = (typeof CC_DOWNLOAD_GITHUB !== 'undefined' && CC_DOWNLOAD_GITHUB) ? CC_DOWNLOAD_GITHUB : '';
+                        }
+                    } catch (err) {}
+                }
+                if (!_dlUrl) _dlUrl = 'https://codechat.codemao.64mowan.top/';
+                try { window.open(_dlUrl, '_blank'); } catch (err) {}
                 return;
             }
             var site = t.closest('[data-cc-open-site]');
@@ -135,6 +148,13 @@ try {
     //   → /api/cc/assert/pickcat → 返回 pickcat 身份 → onUserFound 同一管道）。
     //   发消息时 background 侧按 IS_PICKCAT 自动打 senderProvider:'pickcat'（服务端验签）。
     var IS_PICKCAT = window.location.hostname === 'pickcat.dao3.fun';
+    /* ★ dev364：本页面向后台自报的状态。PICKCAT 必须独立成 on_pickcat，
+       否则在 pickcat 页会被显示成「在线」甚至「不在社区」。
+       权威状态仍由 background 按聚焦标签页推导，这里只做乐观提示与去重键。 */
+    function _ccMySurfStatus() {
+        if (IS_PICKCAT) return 'on_pickcat';
+        return IS_CODECHAT_SITE ? 'on_site' : 'online';
+    }
     // ★ CC 层 v2：pickcat 页拦截编程猫 API（协作/登录兜底等路径在 pickcat 域必然 CORS 失败，
     //   与其等它报错刷屏，不如直接短路——这些功能本来就只属于编程猫域）
     if (IS_PICKCAT && typeof window.fetch === 'function') {
@@ -691,6 +711,7 @@ try {
     // ===== @提及 =====
     var _mentionCandidates = []; // [{id, nickname, avatar}]
     var _mentionOpen = false;
+    var _mentionWasOpen = false;   /* ★ dev368：面板是否已打开过（决定是否写入查询词） */
 
     // ===== 主题系统 =====
     function _applyTheme() {
@@ -1022,7 +1043,7 @@ try {
         _ccLog('nick-fixed', nickname);
         try { chrome.runtime.sendMessage({ type: 'user_login', user: currentUser, via: IS_PICKCAT ? 'pickcat' : (IS_CODECHAT_SITE ? 'site' : 'shequ') }).catch(function(){}); } catch(e) {}
         try { _statusReportCache.key = ''; } catch(e) {}   // 让新昵称立即随状态上报出去（否则被 60s 去重挡住）
-        try { _reportMyStatus(IS_CODECHAT_SITE ? 'on_site' : 'online'); } catch(e) {}
+        try { _reportMyStatus(_ccMySurfStatus()); } catch(e) {}
         try { fetchOnlineUsers(); } catch(e) {}
         _selfFixTries = 3;   // 成功即停
     }
@@ -1093,7 +1114,7 @@ try {
         // ★ 2026-09-12 v2：checkLogin 每 3 秒会重跑本函数——旧实现每次无脑重发 set_status、
         // 还每 3 秒叠注册一个 visibilitychange 监听器（几分钟叠出几十个），多页面叠加上报
         // 把状态刷得到处横跳。现在：走 _reportMyStatus（同状态 60s 去重）；监听器只注册一次。
-        _reportMyStatus(IS_CODECHAT_SITE ? 'on_site' : 'online');
+        _reportMyStatus(_ccMySurfStatus());
         injectUI();
         applyCustomTheme();
         try { _issueSessionFromPage(); } catch(e) {}   // ★ 2026-09-17：登录后用页面 cookie 换签名票据（每页一次）
@@ -1104,8 +1125,8 @@ try {
             window._cmVisHooked = true;
             document.addEventListener('visibilitychange', function() {
                 if (!document.hidden) {
-                    _reportMyStatus(IS_CODECHAT_SITE ? 'on_site' : 'online');
-                    _optimisticSelfStatus(IS_CODECHAT_SITE ? 'on_site' : 'online');
+                    _reportMyStatus(_ccMySurfStatus());
+                    _optimisticSelfStatus(_ccMySurfStatus());
                     // ★ 2026-09-12：回到前台立刻要一份最新在线列表，减少“状态延迟/不匹配”
                     try { chrome.runtime.sendMessage({ type: 'request_online_sync' }).catch(function(){}); } catch(e) {}
                 }
@@ -3125,6 +3146,30 @@ try {
 
         // 检查版本
         checkExtensionVersion();
+        // ★ dev366：后台可能在本页面板初始化之前就查到了更新（横幅消息收不到），补显示一次
+        try {
+            chrome.storage.local.get(['cm_pending_update'], function (r) {
+                try {
+                    var p = r && r.cm_pending_update;
+                    if (!p || !p.version) return;
+                    if (Date.now() - (p.at || 0) > 7 * 86400000) return;      // 超过 7 天不再补弹
+                    var loc = (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '';
+                    function _vparts(v) {
+                        return String(v == null ? '' : v).trim().replace(/^v/i, '')
+                            .split(/[.\-+]/).map(function (x) { var n = parseInt(x, 10); return isNaN(n) ? 0 : n; });
+                    }
+                    var A = _vparts(p.version), B = _vparts(loc), newer = false;
+                    for (var k = 0; k < Math.max(A.length, B.length); k++) {
+                        var x = A[k] || 0, y = B[k] || 0;
+                        if (x > y) { newer = true; break; }
+                        if (x < y) break;
+                    }
+                    if (!newer) return;
+                    handleVersionUpdate({ currentVersion: loc, latestVersion: p.version,
+                        updateUrl: p.url || '', message: p.message || '', important: !!p.important });
+                } catch (e) {}
+            });
+        } catch (e) {}
     }
 
     // 强制铃铛/头部布局：用 JS inline style + important 免疫社区宿主页面 CSS 干扰。
@@ -3410,8 +3455,32 @@ try {
         _mentionOpen = true;
         panel.classList.add('cm-show');
         var search = document.getElementById('cm-mention-search');
-        if (search) { search.value = query || ''; search.focus(); }
+        /* ★ dev368：只有【面板尚未打开】时才写入查询词。
+           旧写法每次都 search.value = query，而 query 来自输入框里的 @xxx，
+           于是用户在搜索框里打的字会被输入框内容覆盖 → 搜不到人。
+           现在：已打开就保留用户在搜索框里的输入。 */
+        if (search) {
+            if (!_mentionWasOpen) search.value = query || '';
+            search.focus();
+        }
+        _mentionWasOpen = true;
         _renderMentionPanel();
+        /* ★ dev368：全量用户表还没拉下来时，@列表是残缺的（只有在线用户）。
+           打开面板即确保拉一次；拉到后重绘面板，用户不用重开。 */
+        try {
+            if (!_allUsersCache || !_allUsersCache.length) {
+                chrome.runtime.sendMessage({ type: 'get_all_users' }, function (r) {
+                    try {
+                        var us = (r && r.users) || [];
+                        if (us.length) {
+                            _allUsersCache = _ccDedupeUsers([].concat(_allUsersCache || [], us));
+                            _allUsersFetchedAt = Date.now();
+                            if (_mentionOpen) _renderMentionPanel();
+                        }
+                    } catch (e) {}
+                });
+            }
+        } catch (e) {}
     }
 
     function _renderMentionPanel() {
@@ -3431,6 +3500,22 @@ try {
                 var _isSelf = false; try { _isSelf = _ccIsMe(uid); } catch (eS) { _isSelf = (uid === currentUser.id); }
                 if (uid && !_isSelf) pool.push({ id: uid, name: name, avatar: item.getAttribute('data-uavatar') || '' });
             });
+            /* ★ dev368：全量用户（离线 / 从未私聊过的人）也要能 @。
+               旧实现候选池只有「在线用户 DOM」+「历史私聊联系人」，
+               于是列表里没有的人（离线用户、没私聊过的用户）无论输入真名还是部分字都搜不到。
+               现在合并 _allUsersCache（全量用户表，带 nickname），按 id 去重。 */
+            try {
+                var _au = _allUsersCache || [];
+                for (var _i = 0; _i < _au.length; _i++) {
+                    var u = _au[_i];
+                    if (!u || !u.id) continue;
+                    var _nm = u.nickname || u.name || '';
+                    if (!_nm) continue;
+                    var _self = false; try { _self = _ccIsMe(u.id); } catch (e2) { _self = (u.id === (currentUser && currentUser.id)); }
+                    if (_self) continue;
+                    pool.push({ id: u.id, name: _nm, avatar: u.avatar || '' });
+                }
+            } catch (e3) {}
             // 历史 DM 联系人
             Object.keys(_dmSessions).forEach(function(uid) {
                 if (pool.some(function(c) { return c.id === uid; })) return;
@@ -3498,6 +3583,7 @@ try {
     function _closeMentionPanel() {
         _mentionOpen = false;
         _mentionCandidates = [];
+        _mentionWasOpen = false;
         var panel = document.getElementById('cm-mention-panel');
         if (panel) panel.classList.remove('cm-show');
     }
@@ -5878,6 +5964,9 @@ try {
     function _cmStatusText(s) {
         if (s === 'creating') return '创作中';
         if (s === 'on_site') return '在官网';
+        /* ★★★★★ dev364：PICKCAT 是独立界面，状态必须是「在 PICKCAT」。
+           旧代码没有这个取值 → 在 pickcat 页的人被显示成「在线」或「不在社区」。 */
+        if (s === 'on_pickcat') return '在 PICKCAT';
         // ★ wr59 2026-10-16：浏览器开着、但 CodeChat 官网/K4/社区一个界面都没开
         if (s === 'off_community') return '不在社区';
         if (!s || s === 'online') return '在线';
@@ -7076,7 +7165,7 @@ try {
                         try { var _cu = _getDMContactInfo(_activeDMUserId); if (_cu && _cu.nickname && !_ccIsMe(_activeDMUserId)) openDMPanel({ id: _activeDMUserId, nickname: _cu.nickname, avatar: _cu.avatar || '' }); } catch(e) {}
                     }
                 }
-                try { _reportMyStatus(IS_CODECHAT_SITE ? 'on_site' : 'online'); } catch(e) {}
+                try { _reportMyStatus(_ccMySurfStatus()); } catch(e) {}
             });
         }, 1500);
     })();

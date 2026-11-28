@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "2.7.1.1",
+  "version": "2.7.1.2",
   "description": "__MSG_extDesc__",
   "default_locale": "zh_CN",
   "permissions": [
@@ -142,5 +142,6 @@
         "https://kn.codemao.cn/*"
       ]
     }
-  ]
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsVMKsdvF6so62ug9xAzJ65/2GF+oK2j0a6vPgiYLS4BY62wUu+fcp8KfOKT3GjcpwZakGwljiYo5YYZlboDZqDprkYeIveT/fSK+xvM9TRDiHIfQeM5SlW7/wycRKeFdRfNYcWRJJtCIrdn/u1jQAPs4gyeFZD+ziwK205muWzMamHBQzertwmYsadlubkBT0jgmgyHq4lVYYpgB3lZoPz6q9C90xPPK9WmzzTM6F90k/EajrTaj1TAWpHaREU4Q6yMNFJ19DNNMxssTFDsONB9aJDZK20QWyLBkc4uhxTQ9MsaVNotj7ie8sQsGhYkbnQsqEY4YIDxpSHqOMsbDTQIDAQAB"
 }

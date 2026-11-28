@@ -358,7 +358,7 @@
 
     // ===== ★ 2026-09-19：在线 / 历史私聊 / 用户 面板 =====
     var SITE = CC_SERVER + '';
-    var PP_STATUS = { online: '在线', creating: '创作中', on_site: '在官网' };
+    var PP_STATUS = { online: '在线', creating: '创作中', on_site: '在官网', on_pickcat: '在 PICKCAT' };
     var _ppAllUsers = [];
     var _ppMyId = '';
     var _ppMyNick = '';   /* ★ dev346：自己的昵称，ID 形态对不上时兜底排除自己 */

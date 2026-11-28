@@ -22,13 +22,33 @@ var CC_SITE_RE = new RegExp('^https://' + CC_HOST_ESC + '/');
 /* 官方站点根（用于页面跳转/分享链接） */
 var CC_SITE = CC_SERVER;
 
-/* 更新源默认顺序（可在设置页覆盖）：
-   ① CodeChat 镜像  ② GitHub raw（开源后填自己的仓库） */
-var CC_DEFAULT_UPDATE_SOURCES = [
-    CC_SERVER + '/version.json'
-    /* 开源后如需 GitHub 作为备用更新源，取消下面一行注释并填入你的仓库：
-    , 'https://raw.githubusercontent.com/qnczzmn/codechat-extension/main/version.json' */
-];
+/* ══════════════════════════════════════════════════════════════════════════
+   更新检查：线上【两个版本号】，别混用
+   ──────────────────────────────────────────────────────────────────────────
+   ① 商店版  /version.json
+      由服务器上的 sync-store-version.js（crontab 每 5 分钟）自动抓 Edge 商店
+      的实际版本写入。谁都不许手工改这个文件，否则会和商店真实版本对不上。
+
+   ② 开源版  /version-github.json
+      对应 GitHub 仓库 / Release 的版本，跟随仓库 extension/version.json 发布。
+
+   扩展按【安装方式】自动选对应的那个：
+     · 开发者模式 / 解压加载（sideload、development）→ 开源版
+     · 商店安装（normal）                              → 商店版
+   ══════════════════════════════════════════════════════════════════════════ */
+var CC_VERSION_STORE = CC_SERVER + '/version.json';          /* 商店版（自动同步） */
+var CC_VERSION_GITHUB = CC_SERVER + '/version-github.json';  /* 开源版（跟随仓库） */
+var CC_VERSION_GITHUB_RAW = 'https://raw.githubusercontent.com/qnczzmn/codechat-extension/main/version.json';
+
+/* ★ dev367：更新下载一律走【CodeChat 镜像】（自有服务器），不跳 GitHub、不硬编码商店页。
+   · 开源版：镜像上的签名 CRX（配合 Windows 外部更新通道可后台全自动安装）
+   · 商店版：商店页由商店自己更新，镜像给的是同一个安装包 */
+var CC_DOWNLOAD_URL = CC_SERVER + '/download.html';
+var CC_DOWNLOAD_GITHUB = CC_SERVER + '/download.html';
+var CC_DOWNLOAD_CRX = CC_SERVER + '/codechat-latest.crx';
+
+/* 兼容旧代码用的默认列表（运行时会按安装方式重新选，见 background.js _ccDefaultUpdateSources） */
+var CC_DEFAULT_UPDATE_SOURCES = [CC_VERSION_GITHUB, CC_VERSION_STORE];
 
 /* ══════════════════════════════════════════════════════════════════════════
    注意：本文件必须比其它脚本【先加载】：

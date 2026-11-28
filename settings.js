@@ -12,6 +12,8 @@
             navBtns.forEach(function (b) { b.classList.toggle('active', b === btn); });
             var name = btn.getAttribute('data-nav');
             panels.forEach(function (p) { p.style.display = (p.getAttribute('data-nav-panel') === name) ? '' : 'none'; });
+            /* ★ dev366：通知各分区「自己被打开了」，更新页借此自动跑一次检查 */
+            try { document.dispatchEvent(new CustomEvent('cc:nav', { detail: name })); } catch (e) {}
         });
     });
 
@@ -280,10 +282,19 @@
     }
 
     // ===== ★ dev353：更新源管理（多源 fallback，可排序/启用禁用） =====
-    var _US_DEFAULT = [
-        { name: 'codechat', url: CC_SERVER + '/version.json', enabled: true },
-        { name: 'github', url: 'https://raw.githubusercontent.com/qnczzmn/codechat-extension/main/version.json', enabled: false }
-    ];
+    /* ★ dev365：线上有两个版本号——商店版（服务器 crontab 自动同步）/ 开源版（跟随 GitHub）。
+       设置页默认值按【安装方式】给：解压加载看开源版，商店安装看商店版。 */
+    var _US_STORE_INSTALL = false;
+    function _usDefaultList() {
+        return _US_STORE_INSTALL
+            ? [{ name: '商店版', url: CC_VERSION_STORE, enabled: true },
+               { name: '开源版', url: CC_VERSION_GITHUB, enabled: false },
+               { name: 'GitHub', url: CC_VERSION_GITHUB_RAW, enabled: false }]
+            : [{ name: '开源版', url: CC_VERSION_GITHUB, enabled: true },
+               { name: 'GitHub', url: CC_VERSION_GITHUB_RAW, enabled: true },
+               { name: '商店版', url: CC_VERSION_STORE, enabled: false }];
+    }
+    var _US_DEFAULT = _usDefaultList();
     var _usList = [];
     function _usSave() {
         try { chrome.storage.local.set({ cc_update_sources: _usList }); } catch (e) {}
@@ -310,7 +321,7 @@
         get('cc_update_sources', function (r) {
             _usList = (r && Array.isArray(r.cc_update_sources) && r.cc_update_sources.length)
                 ? r.cc_update_sources.map(function (x) { return { name: String(x.name || ''), url: String(x.url || ''), enabled: x.enabled !== false }; })
-                : _US_DEFAULT.map(function (x) { return { name: x.name, url: x.url, enabled: true }; });
+                : _US_DEFAULT.map(function (x) { return { name: x.name, url: x.url, enabled: x.enabled !== false }; });
             _usRender();
         });
     }
@@ -349,7 +360,7 @@
         });
         var _usReset = document.getElementById('cc-us-reset');
         if (_usReset) _usReset.addEventListener('click', function () {
-            _usList = _US_DEFAULT.map(function (x) { return { name: x.name, url: x.url, enabled: true }; });
+            _usList = _US_DEFAULT.map(function (x) { return { name: x.name, url: x.url, enabled: x.enabled !== false }; });
             _usSave(); _usRender();
         });
         _usLoad();
@@ -362,6 +373,96 @@
     var v2 = document.getElementById('about-ver');
     if (v1) v1.textContent = ver;
     if (v2) v2.textContent = 'v' + ver;
+
+    // ===== ★ dev366：更新页 =====
+    (function () {
+        var cur = document.getElementById('up-cur-ver');
+        if (cur) cur.textContent = 'v' + ver;
+
+        var STATUS = document.getElementById('up-status');
+        var CHAN = document.getElementById('up-channel');
+        var DETAIL = document.getElementById('up-detail');
+        var DL = document.getElementById('up-download-btn');
+        var CH_STATE = document.getElementById('up-channel-state');
+
+        var CHANNEL_LABEL = { store: '商店版', github: '开源版' };
+
+        /* 安装渠道（与后台同一判定：installType=normal 视为商店安装） */
+        var installType = 'unknown';
+        try {
+            if (chrome.management && chrome.management.getSelf) {
+                chrome.management.getSelf(function (info) {
+                    try {
+                        installType = (info && info.installType) || 'unknown';
+                        var isStore = installType === 'normal';
+                        if (CHAN) CHAN.textContent = isStore ? '商店版' : '开源版';
+                        if (CH_STATE) {
+                            CH_STATE.innerHTML = '安装方式：<b>' + installType + '</b>　·　当前渠道：<b>' +
+                                (isStore ? '商店版 /version.json（服务器自动同步）' : '开源版 /version-github.json（跟随 GitHub 发布）') + '</b>';
+                        }
+                    } catch (e) {}
+                });
+            }
+        } catch (e) {}
+
+        function setStatus(txt, color) {
+            if (!STATUS) return;
+            STATUS.textContent = txt;
+            STATUS.style.color = color || 'var(--muted)';
+        }
+
+        var checking = false;
+        function doCheck() {
+            if (checking) return;
+            checking = true;
+            setStatus('正在检查…', 'var(--muted)');
+            if (DETAIL) DETAIL.textContent = '';
+            var btn = document.getElementById('up-check-btn');
+            if (btn) { btn.disabled = true; btn.textContent = '检查中…'; }
+            try {
+                chrome.runtime.sendMessage({ type: 'check_version_now' }, function (r) {
+                    checking = false;
+                    if (btn) { btn.disabled = false; btn.textContent = '立即检查更新'; }
+                    if (chrome.runtime.lastError || !r) {
+                        setStatus('检查失败：后台无响应（请重载扩展后重试）', '#e07a5f');
+                        return;
+                    }
+                    if (r.hasUpdate) {
+                        setStatus('发现新版本 v' + r.bestVersion + '（来源：' + (r.bestSource || '?') + '）', 'var(--accent)');
+                        if (DL) {
+                            DL.href = 'https://github.com/qnczzmn/codechat-extension/releases/latest';
+                            DL.style.display = '';
+                        }
+                    } else if (r.bestVersion) {
+                        setStatus('已是最新版本（服务器最高 v' + r.bestVersion + '）', 'var(--accent)');
+                        if (DL) DL.style.display = 'none';
+                    } else {
+                        setStatus('所有更新源都无法访问', '#e07a5f');
+                        if (DL) DL.style.display = 'none';
+                    }
+                    if (DETAIL && Array.isArray(r.results)) {
+                        DETAIL.innerHTML = '本机 v' + r.currentVersion + '　·　渠道 ' +
+                            (CHANNEL_LABEL[r.channel] || r.channel || '?') + '<br>' +
+                            r.results.map(function (x) {
+                                return (x.ok ? '✓ ' : '✗ ') + (x.name || '?') + ' → ' +
+                                    (x.version ? 'v' + x.version : '（未取到）');
+                            }).join('<br>');
+                    }
+                });
+            } catch (e) {
+                checking = false;
+                if (btn) { btn.disabled = false; btn.textContent = '立即检查更新'; }
+                setStatus('检查失败：' + (e && e.message ? e.message : e), '#e07a5f');
+            }
+        }
+        var btn2 = document.getElementById('up-check-btn');
+        if (btn2) btn2.addEventListener('click', doCheck);
+
+        /* 打开更新页时自动跑一次 */
+        document.addEventListener('cc:nav', function (ev) {
+            if (ev && ev.detail === 'update') doCheck();
+        });
+    })();
 
     loadTheme();
     initCustomTheme();

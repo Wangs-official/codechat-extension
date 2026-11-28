@@ -381,6 +381,8 @@ function hasCodemaoTab(cb) {
         'https://creation.codemao.cn/*',
         'https://create.codemao.cn/*',
         'https://www.codemao.cn/*',
+        'https://pickcat.dao3.fun/*',    /* ★ dev364：PICKCAT 也是 CodeChat 界面，
+                                            只开 pickcat 时同样要建立/保持 WS 连接 */
         CC_SERVER + '/*'
     ] }, function(tabs) { try { cb(!!(tabs && tabs.length > 0)); } catch(e) { cb(false); } });
 }
@@ -574,9 +576,23 @@ function _pickProjectId(tabId, url) {
 function _resolveTabStatus(tab) {
     if (!tab || !tab.url) return null;
     var url = tab.url;
-    if (/kitten4\.codemao\.cn|kn\.codemao\.cn/.test(url)) return { status: 'creating', projectId: _pickProjectId(tab.id, url) };
-    if (/shequ\.codemao\.cn/.test(url)) return { status: 'online', projectId: '' };
-    if (CC_HOST_RE.test(url)) return { status: 'on_site', projectId: '' };
+    /* ★★★★★ dev364：一律按【hostname】判定，不做整串 URL 匹配。
+       旧写法 /pickcat\.dao3\.fun/.test(url) 会把
+         https://evil.com/x/pickcat.dao3.fun
+       这种「域名不是 pickcat、只是路径里带了字样」的页面也判成在 PICKCAT。
+       （原有的 shequ / kitten4 判定有同样的宽松问题，一并收严，对正常页面行为不变。） */
+    var host = '';
+    try { host = String(new URL(url).hostname || '').toLowerCase(); } catch (e) { host = ''; }
+    if (!host) {                       /* URL 解析失败（极少见）→ 回退到旧的宽松匹配 */
+        host = url.toLowerCase();
+    }
+    if (/(^|\.)kitten4\.codemao\.cn$|(^|\.)kn\.codemao\.cn$/.test(host)) return { status: 'creating', projectId: _pickProjectId(tab.id, url) };
+    /* ★★★★★ dev364 修「人明明在 pickcat，状态却显示在线 / 不在社区」：
+       pickcat 也是用户界面，必须有独立状态 on_pickcat；旧代码没有这一支，
+       聚焦在 pickcat 时这里返回 null → 兜底逻辑把状态判成 online 或 off_community。 */
+    if (/(^|\.)pickcat\.dao3\.fun$/.test(host)) return { status: 'on_pickcat', projectId: '' };
+    if (/(^|\.)shequ\.codemao\.cn$/.test(host)) return { status: 'online', projectId: '' };
+    if (CC_HOST_RE.test(host) || CC_HOST_RE.test(url)) return { status: 'on_site', projectId: '' };
     return null;
 }
 // 统一出口：同状态+同作品 1.5 秒内不重发（缩短防抖，降低状态延迟），避免无意义广播
@@ -598,7 +614,8 @@ function _applyStatus(status, projectId) {
     if (!status) return;
     var pid = projectId || '';
     if (!_allowDetailedStatus) {
-        if (status === 'on_site') status = 'online';
+        /* 关闭「允许他人查看详细状态」时，在官网 / 在 PICKCAT 都降级为普通在线 */
+        if (status === 'on_site' || status === 'on_pickcat') status = 'online';
         pid = '';
     }
     var _now3 = Date.now();
@@ -653,6 +670,7 @@ try {
 var _CC_SURFACE_URLS = [
     'https://kitten4.codemao.cn/*', 'https://kn.codemao.cn/*',
     'https://shequ.codemao.cn/*',
+    'https://pickcat.dao3.fun/*',          /* ★ dev364：pickcat 也是用户界面（状态「在 PICKCAT」） */
     CC_SERVER + '/*'
 ];
 // 开着三大界面的标签页（排除浏览器启动时静默开的「邀请码检测页」——那不是用户打开社区）
@@ -690,15 +708,20 @@ function _updateStatusByFocus(trigger) {
                 _applyStatus(_lastCodemaoTab.status, _lastCodemaoTab.projectId);
                 return;
             }
-            // 没有新鲜记忆 → 按 k4 > 社区 > 官网 从开着的界面里挑一个（旧兜底逻辑）
-            var k4 = null, com = null, site = null;
+            // 没有新鲜记忆 → 按 k4 > PICKCAT > 社区 > 官网 从开着的界面里挑一个（旧兜底逻辑）
+            var k4 = null, pc = null, com = null, site = null;
             list.forEach(function(x) {
-                var u = x.url || '';
-                if (!k4 && /kitten4\.codemao\.cn|kn\.codemao\.cn/.test(u)) k4 = x;
-                else if (!com && /shequ\.codemao\.cn/.test(u)) com = x;
-                else if (!site && CC_HOST_RE.test(u)) site = x;
+                /* ★ dev364：复用 _resolveTabStatus（按 hostname 判定），避免这里
+                   再维护一份正则——两份正则迟早走样。 */
+                var rr = _resolveTabStatus(x);
+                if (!rr) return;
+                if (!k4 && rr.status === 'creating') k4 = { tab: x, rr: rr };
+                else if (!pc && rr.status === 'on_pickcat') pc = { tab: x, rr: rr };
+                else if (!com && rr.status === 'online') com = { tab: x, rr: rr };
+                else if (!site && rr.status === 'on_site') site = { tab: x, rr: rr };
             });
-            if (k4) { _dbgReason = (trigger||'?') + '|fb:k4'; _applyStatus('creating', _pickProjectId(k4.id, k4.url)); return; }
+            if (k4) { _dbgReason = (trigger||'?') + '|fb:k4'; _applyStatus('creating', k4.rr.projectId); return; }
+            if (pc) { _dbgReason = (trigger||'?') + '|fb:pickcat'; _applyStatus('on_pickcat', ''); return; }
             if (com) { _dbgReason = (trigger||'?') + '|fb:shequ'; _applyStatus('online', ''); return; }
             if (site) { _dbgReason = (trigger||'?') + '|fb:site'; _applyStatus('on_site', ''); return; }
         });
@@ -2038,7 +2061,7 @@ function checkAndOffline() {
         try { _updateStatusByFocus('tabClosed'); } catch(e) {}
         return;
     }
-    chrome.tabs.query({ url: ['https://shequ.codemao.cn/*', 'https://kitten4.codemao.cn/*', 'https://kn.codemao.cn/*', 'https://creation.codemao.cn/*', 'https://create.codemao.cn/*', 'https://www.codemao.cn/*', CC_SERVER + '/*'] }, function(tabs) {
+    chrome.tabs.query({ url: ['https://shequ.codemao.cn/*', 'https://kitten4.codemao.cn/*', 'https://kn.codemao.cn/*', 'https://creation.codemao.cn/*', 'https://create.codemao.cn/*', 'https://www.codemao.cn/*', 'https://pickcat.dao3.fun/*', CC_SERVER + '/*'] }, function(tabs) {
         if (!tabs || tabs.length === 0) {
             sendOffline();
             // 没有相关页面了 → 主动断开 WS，避免无谓占用
@@ -2707,6 +2730,11 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
         try { sendResponse({ currentVersion: EXT_VERSION }); } catch(e) {}
         checkVersion();
         return;
+    }
+    /* ★ dev366：设置页「立即检查更新」——同步回报每个源的结果，便于排查 */
+    if (msg.type === 'check_version_now') {
+        _ccCheckVersionNow(function (r) { try { sendResponse(r || {}); } catch(e) {} });
+        return true;
     }
     if (msg.type === 'show_notification') {
         // content.js 请求弹出系统级浏览器通知（去重逻辑在 _fireNotify 内统一处理）
@@ -4246,7 +4274,10 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
 });
 
 // ★ 2026-09-19：更新跳转链接统一到 Edge 商店详情页（用户指定）
-var IMPORTANT_UPDATE_URL = 'https://microsoftedge.microsoft.com/addons/detail/chcemeffmjfjcmekjdoobbbbhficellf';
+/* ★ dev367：默认更新下载页 = CodeChat 镜像（自有服务器）。
+   商店安装者会被自动跳到商店页（installType=normal），其余走镜像。
+   version.json 里若带了 url，则以它为准。 */
+var IMPORTANT_UPDATE_URL = CC_SERVER + '/download.html';
 
 // ★ 2026-09-19：点系统通知 → 打开对应页面
 //   重要更新通知 → Edge 商店详情页；私聊 → 社区页；其他通知（举报/处罚/审批）→ 官网消息中心
@@ -4357,47 +4388,193 @@ function notifyImportantUpdate(data) {
    设置：chrome.storage['cc_update_sources'] = [{name,url,enabled}]，设置页可增删改排序。
    ★ 商店版（Edge 商店安装）不依赖此机制 —— 走 Edge 商店原生更新；
      此机制只对【手动安装的 zip / 开源版】生效，且默认行为与原来完全一致。 */
-var _CC_UPDATE_SOURCES_DEFAULT = [
-    { name: 'codechat', url: CC_SERVER + '/version.json', enabled: true },
-    { name: 'github', url: 'https://raw.githubusercontent.com/qnczzmn/codechat-extension/main/version.json', enabled: false }
-];
+/* ══════════════════════════════════════════════════════════════════════════
+   ★ dev365：线上【两个版本号】，按安装方式自动选对应的那个
+   ──────────────────────────────────────────────────────────────────────────
+   ① 商店版  CC_VERSION_STORE   → 由服务器 crontab 自动抓 Edge 商店真实版本
+   ② 开源版  CC_VERSION_GITHUB  → 对应 GitHub 仓库 / Release 版本
+   扩展安装方式（chrome.management.getSelf().installType，无需 management 权限）：
+     · 'development'（解压加载 / 开发者模式）→ 看开源版
+     · 'normal'（商店安装）                   → 看商店版
+     · 'sideload' / 其它                       → 优先开源版，商店版做兜底
+   ══════════════════════════════════════════════════════════════════════════ */
+var _ccInstallType = 'development';   /* 默认按解压加载来算（开发者场景最常见） */
+try {
+    if (chrome.management && chrome.management.getSelf) {
+        chrome.management.getSelf(function (info) {
+            try { if (info && info.installType) _ccInstallType = String(info.installType); } catch (e) {}
+        });
+    }
+} catch (e) {}
+function _ccIsStoreInstall() { return _ccInstallType === 'normal'; }
+
+/* ★ dev372：判定「浏览器是否会替我自动更新」。
+   背景（用户实测）：CRX 外部安装（installType=external）的扩展，
+   Chromium 更新一次后会把 location 从 6(external) 落成 1(已安装)，
+   于是 installType 变成 normal → 我们误以为是商店安装 →
+   去读商店版 version.json（2.7.1）→ 而本机已是 2.7.1.4 →
+   弹出「商店已更新至 2.7.1」这种【降级】提示（版本号彻底乱了）。
+
+   可靠信号：manifest 里的 update_url。
+   ① 外部更新通道装上的扩展，Chromium 会把 update_url 注入 manifest
+   ② 商店安装的扩展，manifest 里没有 update_url（商店自己管更新）
+   ③ 解压加载的扩展，也没有 update_url（浏览器永不查更新）
+
+   所以：
+     有 update_url → 浏览器管更新 → 我们【不该】再自己查版本（避免重复提示与降级）
+     无 update_url 且 installType=normal → 商店版 → 查商店版版本文件
+     无 update_url 且其它 → 开源/解压版 → 查开源版版本文件 */
+function _ccHasExternalUpdateUrl() {
+    try {
+        var m = chrome.runtime.getManifest && chrome.runtime.getManifest();
+        return !!(m && m.update_url);
+    } catch (e) { return false; }
+}
+/* 本扩展是否由浏览器自动更新（若是，就不要自己弹更新提示） */
+function _ccBrowserManagesUpdate() {
+    if (_ccHasExternalUpdateUrl()) return true;
+    /* external 装法但 update_url 已丢失时，仍按「浏览器管更新」处理，
+       免得弹出降级提示。 */
+    if (_ccInstallType === 'external') return true;
+    /* ★ dev372：商店安装（normal）也由浏览器/商店管更新 ⇒ 扩展不再弹横幅。
+       商店用户看到「商店已更新至 X」这种提示毫无意义（商店自己会提示），
+       历史上还因为 forceNotify 导致版本相同时也弹（用户实测）。 */
+    if (_ccInstallType === 'normal') return true;
+    return false;
+}
+/* 该查哪个版本文件 */
+function _ccChannelVersionFile() {
+    if (_ccHasExternalUpdateUrl()) return CC_VERSION_GITHUB;   /* 外部通道 → 开源版 */
+    if (_ccInstallType === 'normal') return CC_VERSION_STORE;    /* 商店版 */
+    return CC_VERSION_GITHUB;                                    /* 开源/解压版 */
+}
+
+function _ccDefaultUpdateSources() {
+    /* ★ dev372：按「浏览器管不管更新」决定，而不是猜 installType。
+       · 外部更新通道（manifest 里有 update_url）→ 浏览器自己更新，
+         我们只查开源版版本文件用于【显示】当前最新版，且不再弹横幅
+       · 商店安装 → 商店自己更新 → 默认不查任何源（不弹无意义的提示）
+       · 解压 / 开发者 → 查开源版 */
+    if (_ccInstallType === 'normal') {
+        /* 商店安装：商店自己会提示更新，扩展不再重复弹 */
+        return [
+            { name: '商店版', url: CC_VERSION_STORE, enabled: false },
+            { name: '开源版', url: CC_VERSION_GITHUB, enabled: false },
+            { name: 'GitHub', url: CC_VERSION_GITHUB_RAW, enabled: false }
+        ];
+    }
+    /* 解压 / 开发者 / 外部通道安装：以开源版为准，镜像 + raw 双源 */
+    return [
+        { name: '开源版', url: CC_VERSION_GITHUB, enabled: true },
+        { name: 'GitHub', url: CC_VERSION_GITHUB_RAW, enabled: true },
+        { name: '商店版', url: CC_VERSION_STORE, enabled: false }
+    ];
+}
+/* 当前该看哪个版本文件（兜底用） */
+function _ccVersionUrlForChannel() {
+    return _ccChannelVersionFile();
+}
+
+/* 语义化版本比较：a>b 返回 1，a<b 返回 -1，相等 0
+   支持 2.7.1 / 2.7.1.1 / 2.7.1.1-beta 这类形态（数字段逐级比较，缺省按 0） */
+function _ccVerCmp(a, b) {
+    function parts(v) {
+        return String(v == null ? '' : v).trim().replace(/^v/i, '')
+            .split(/[.\-+]/).map(function (x) { var n = parseInt(x, 10); return isNaN(n) ? 0 : n; });
+    }
+    var A = parts(a), B = parts(b);
+    var n = Math.max(A.length, B.length);
+    for (var i = 0; i < n; i++) {
+        var x = A[i] == null ? 0 : A[i], y = B[i] == null ? 0 : B[i];
+        if (x > y) return 1;
+        if (x < y) return -1;
+    }
+    return 0;
+}
+
 function _ccUpdateSources(cb) {
+    var def = _ccDefaultUpdateSources();
     try {
         chrome.storage.local.get(['cc_update_sources'], function (r) {
             var list = (r && r.cc_update_sources);
-            if (!Array.isArray(list) || !list.length) list = _CC_UPDATE_SOURCES_DEFAULT;
+            if (!Array.isArray(list) || !list.length) list = def;
             try { cb(list); } catch (e) {}
         });
-    } catch (e) { try { cb(_CC_UPDATE_SOURCES_DEFAULT); } catch (e2) {} }
+    } catch (e) { try { cb(def); } catch (e2) {} }
 }
 /* 依次尝试各源：第一个成功即用（成功后再判断是否有更新） */
-function _ccCheckVersionMulti() {
+/* 取单个源（8 秒超时，失败回调 null） */
+function _ccFetchVersion(url, cb) {
+    var called = false;
+    function done(v) { if (called) return; called = true; try { cb(v); } catch (e) {} }
+    var ctrl = null, timer = 0;
+    try {
+        ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} done(null); }, 8000);
+        var opt = { cache: 'no-store' };
+        if (ctrl) opt.signal = ctrl.signal;
+        fetch(url + '?t=' + Date.now(), opt).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        }).then(function (d) {
+            if (timer) clearTimeout(timer);
+            done((d && d.version) ? d : null);
+        }).catch(function () {
+            if (timer) clearTimeout(timer);
+            done(null);
+        });
+    } catch (e) { done(null); }
+}
+
+/* ★ dev366：并行查【所有启用源】，取最高版本。
+   旧实现是「按顺序试，第一个成功就停」——镜像源只要返回了同版本就终止，
+   排在后面的源（比如临时测试源、或备用镜像发布了更高版本）永远不会被请求。
+   用户实测：“加了测试源也看不到更新”，根因就在这。 */
+function _ccProbeAll(cb) {
     _ccUpdateSources(function (list) {
-        var i = 0;
-        function next() {
-            if (i >= list.length) { _checkVersionFrom(VERSION_URL, true); return; }   /* 全失败 → 原有单源逻辑兜底 */
-            var src = list[i++];
-            if (!src || src.enabled === false || !src.url) { next(); return; }
-            var ctrl = null, timer = 0;
-            try {
-                ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-                if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 8000);
-                var opt = { cache: 'no-store' };
-                if (ctrl) opt.signal = ctrl.signal;
-                fetch(src.url + '?t=' + Date.now(), opt).then(function (r) {
-                    if (!r.ok) throw new Error('HTTP ' + r.status);
-                    return r.json();
-                }).then(function (d) {
-                    if (timer) clearTimeout(timer);
-                    if (!d || !d.version) { next(); return; }
-                    _handleVersionData(d, src.name);      /* 命中 → 停止，后续源不再试 */
-                }).catch(function () {
-                    if (timer) clearTimeout(timer);
-                    next();                              /* 该源失败 → 降级下一个 */
-                });
-            } catch (e) { next(); }
+        var enabled = (list || []).filter(function (s) { return s && s.enabled !== false && s.url; });
+        if (!enabled.length) { try { cb(null); } catch (e) {} return; }
+        var pending = enabled.length, best = null, results = [], finished = false;
+        function finish() {
+            if (finished) return; finished = true;
+            /* 一个都没查到时 → 按安装渠道兜底 */
+            try { cb(best ? { data: best.data, name: best.name, results: results } : null); } catch (e) {}
         }
-        next();
+        enabled.forEach(function (src) {
+            _ccFetchVersion(src.url, function (d) {
+                results.push({ name: src.name, url: src.url, version: (d && d.version) || '', ok: !!d });
+                if (d && (!best || _ccVerCmp(d.version, best.data.version) > 0)) best = { data: d, name: src.name };
+                if (--pending === 0) finish();
+            });
+        });
+        /* 总兜底：即便个别源因网络挂住，也不能让检查卡死 */
+        setTimeout(function () { pending = 0; finish(); }, 9000);
+    });
+}
+
+/* 对外：检查并处理（发现更高版本才提示） */
+function _ccCheckVersionMulti(cb) {
+    _ccProbeAll(function (r) {
+        if (r && r.data) _handleVersionData(r.data, r.name);
+        else _checkVersionFrom(_ccVersionUrlForChannel(), true);
+        try { cb && cb(r); } catch (e) {}
+    });
+}
+
+/* 对外：只探测并回报结果（设置页「立即检查更新」用，不改 UI 状态） */
+function _ccCheckVersionNow(cb) {
+    _ccProbeAll(function (r) {
+        var best = r && r.data ? String(r.data.version) : '';
+        var out = {
+            currentVersion: EXT_VERSION,
+            installType: _ccInstallType,
+            channel: _ccIsStoreInstall() ? 'store' : 'github',
+            bestVersion: best,
+            bestSource: r ? r.name : '',
+            hasUpdate: best ? (_ccVerCmp(best, EXT_VERSION) > 0) : false,
+            results: r ? r.results : []
+        };
+        try { cb && cb(out); } catch (e) {}
     });
 }
 function checkVersion() { _ccCheckVersionMulti(); }
@@ -4409,37 +4586,99 @@ function _checkVersionFrom(_vurl, _allowFallback) {
             _handleVersionData(data, 'legacy');
         })
         .catch(function() {
-            if (_allowFallback) _checkVersionFrom(CC_SERVER + '/chatcrx/version.json', false);
+            if (_allowFallback) {
+                /* ★ dev365：兜底不再写死 /chatcrx/version.json（那是商店版文件），
+                   按安装渠道回落到对应版本文件；失败再试另一个渠道。 */
+                var other = _ccIsStoreInstall() ? CC_VERSION_GITHUB : CC_VERSION_STORE;
+                fetch(other + '?t=' + Date.now())
+                    .then(function(r2) { return r2.json(); })
+                    .then(function(d2) { if (d2 && d2.version) _handleVersionData(d2, 'fallback'); })
+                    .catch(function() {});
+            }
         });
 }
-/* ★ dev353：版本数据处理（多源检查器与旧单源逻辑共用） */
+/* ★ dev353：版本数据处理（多源检查器与旧单源逻辑共用）
+   ★★ dev365：判断从「不相等」改成【语义比较】。
+   旧写法 String(data.version) !== EXT_VERSION 会把「服务器版本比我旧」也当成有更新，
+   于是 2.7.1.1 的用户会被提示去更新到 2.7.1（实际是降级）。
+   现在只有【服务器版本更高】才提示。 */
 function _handleVersionData(data, srcName) {
     try {
         if (!data || !data.version) return;
-        var hasUpdate = String(data.version) !== EXT_VERSION;
+        var cmp = _ccVerCmp(data.version, EXT_VERSION);
+        var hasUpdate = cmp > 0;
+        /* ★ dev365：服务器版本【比本机低】时绝不提示 —— 那是降级，不是更新。
+           这一条是「2.7.1.1 用户被提示升级到 2.7.1」的根因修复。 */
+        if (cmp < 0) {
+            try { chrome.storage.local.remove('cm_important_update', function(){}); } catch(e){}
+            return;
+        }
         var forceNotify = data.forceNotify === true;
         if (!hasUpdate && !forceNotify) {
             // 版本已最新，清除残留的更新提示
             try { chrome.storage.local.remove('cm_important_update', function(){}); } catch(e){}
             return;
         }
+        /* ★ dev372：浏览器自己管更新时，扩展【不再弹横幅】。
+           场景：① 商店安装 → 商店自己会提示，扩展重复弹是噪音
+                 ② 外部更新通道（CRX + update_url）→ 浏览器后台静默升级，
+                    扩展再弹「有新版本」是多余的
+           只静默记一份「服务器上的最新版」，供设置页显示。 */
+        if (_ccBrowserManagesUpdate()) {
+            try {
+                chrome.storage.local.remove('cm_important_update', function(){});
+                chrome.storage.local.set({ cc_latest_version: {
+                    version: String(data.version), at: Date.now(),
+                    managed: true, source: srcName || ''
+                } });
+            } catch (e) {}
+            console.log('[BG][update] 浏览器自动更新接管（不弹横幅）服务器最新版=' + data.version);
+            return;
+        }
         var important = data.important === true;
         var latestVersion = hasUpdate ? data.version : EXT_VERSION;
+        /* ★ dev367：下载落点按【安装渠道】决定
+           · 商店安装 → 商店页（商店自己更新）
+           · 解压/开源 → CodeChat 镜像（可配合 Windows 外部更新通道全自动安装）
+           version.json 自带 url 时以它为准。 */
+        var _dlUrl = data.url || '';
+        if (!_dlUrl) {
+            _dlUrl = _ccIsStoreInstall()
+                ? 'https://microsoftedge.microsoft.com/addons/detail/chcemeffmjfjcmekjdoobbbbhficellf'
+                : (CC_DOWNLOAD_CRX || CC_SERVER + '/codechat-latest.crx');
+        }
         var msgPayload = {
             type: 'version_update',
             currentVersion: EXT_VERSION,
             latestVersion: latestVersion,
-            updateUrl: data.url || IMPORTANT_UPDATE_URL,
+            updateUrl: _dlUrl,
             message: data.message || '新版本可用',
             important: important,
             source: srcName || ''
         };
         if (important) notifyImportantUpdate(data);
-        chrome.tabs.query({ url: 'https://shequ.codemao.cn/*' }, function(tabs) {
-            tabs.forEach(function(tab) {
+        /* ★ dev366：横幅只发给社区页 → 用户在官网/pickcat 上永远看不到更新提示。
+           改成所有 CodeChat 界面（社区 / 官网 / pickcat / K4）。 */
+        chrome.tabs.query({ url: [
+            'https://shequ.codemao.cn/*',
+            'https://kitten4.codemao.cn/*',
+            'https://kn.codemao.cn/*',
+            'https://pickcat.dao3.fun/*',
+            CC_SERVER + '/*'
+        ] }, function(tabs) {
+            (tabs || []).forEach(function(tab) {
                 if (tab.id) chrome.tabs.sendMessage(tab.id, msgPayload).catch(function(){});
             });
         });
+        /* 同时存一份，面板后来才初始化时也能补显示 */
+        if (hasUpdate) {
+            try {
+                chrome.storage.local.set({ cm_pending_update: {
+                    version: latestVersion, message: msgPayload.message,
+                    url: msgPayload.updateUrl, important: important, at: Date.now()
+                } });
+            } catch (e) {}
+        }
         console.log('[BG][update] 源=' + (srcName || '?') + ' 当前=' + EXT_VERSION + ' 最新=' + latestVersion);
     } catch (e) {}
 }
