@@ -1,5 +1,7 @@
 # CodeChat
 
+<p align="center"><img src="assets/logo.png" width="96" alt="CodeChat"></p>
+
 面向编程猫（Codemao）社区与 PICKCAT 社区的浏览器扩展（Manifest V3）：在社区页、Kitten4 协作页、PICKCAT 页注入聊天与协作面板，提供实时聊天、私聊、在线用户、协作者招募、作品评价、双身份绑定等功能，并配套一个自建官网（登录 / 公告 / 通知中心 / 隐私政策）。
 
 > **本仓库仅包含浏览器扩展（服务端不在本仓库）**：官网、API、WebSocket 服务端为独立私有项目。
