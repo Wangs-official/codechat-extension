@@ -404,7 +404,7 @@ node --check extension/content.js
 ### 服务端（不在本仓库）
 
 配套服务端为独立私有项目。本扩展通过 `config.js` 指向的服务端地址通信，
-接口契约见 `docs/CodeChat-API-需求清单.md`（随主仓库维护）。
+接口契约见 [docs/API.md](docs/API.md)。
 
 ---
 
