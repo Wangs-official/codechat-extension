@@ -22,7 +22,7 @@
   - [作品评价与积木渲染](#6-作品评价与积木渲染)
   - [账号与身份](#7-账号与身份)
   - [设置](#8-设置)
-  - [官网与服务端](#9-官网与服务端)
+  - [官网](#9-官网)
 - [安装](#安装)
 - [安全与隐私（重要）](#安全与隐私重要)
 - [关于「同一 Session 跨 IP 使用」](#关于同一-session-跨-ip-使用)
@@ -231,26 +231,17 @@ document.body
 
 另有：清理本地数据、导出/查看诊断日志、身份卡与解绑。
 
-### 9. 官网与服务端
+### 9. 官网
 
-官网 `codechat.codemao.64mowan.top`：
+在线服务 `codechat.codemao.64mowan.top` 提供：
 
-- 登录（编程猫 / PICKCAT）、公告横幅、通知中心（未读数、已读）
+- 登录（编程猫 / PICKCAT）、公告、通知中心
 - 招募帖列表 / 详情 / 发布 / 报名
 - 作品评价
-- 隐私政策、儿童隐私规则、安全说明
-- 邮箱绑定与验证
+- 隐私政策、儿童隐私规则
 
-服务端 `site/codemao-server.js`（Node/Express + `ws`）：
-
-- REST API + WebSocket（实时消息、在线状态、通知推送）
-- HMAC 会话令牌（`codechat_token` 30 天、`pAssert` 12 小时）
-- 身份映射（`pc:`/`sq:` → `ccUid`）、绑定密钥（`bindSecret`）
-- 消息离线暂存（30 天清理）、公告、通知、邮箱验证
-- 限流、鉴权、CORS 白名单
-
-> **本开源版本不包含任何管理后台/管理端界面**：服务端的公告、通知群发、审核等
-> 运营接口不对外提供 UI，也不在本文档的功能范围内。开源代码仅包含扩展与公共 API。
+> **本仓库只包含扩展**。配套的官网与实时服务为独立私有项目，不随本仓库发布；
+> 扩展通过 `config.js` 中配置的地址与之通信。
 
 ---
 
@@ -278,7 +269,7 @@ document.body
 ```
 PICKCAT 页面内：fetch('/api/v1/session')      ← 同源，浏览器直接发
         ↓ 只上传公开资料：UUID / 昵称 / 头像 / 等级
-CodeChat 服务器：签发 codechat_token + pAssert（服务端 HMAC）
+CodeChat 服务器：签发会话凭证与身份令牌
         ↓
 发消息：WS 携带 pAssert → 验签后挂上 PICKCAT 身份
 ```
@@ -352,7 +343,6 @@ var CC_WS = 'wss://' + CC_HOST;
 
 1. `extension/manifest.json` 的 `host_permissions`：加入你自己域名
 2. `site/privacy.html`、`site/privacy-children.html`：邮箱、官网链接（属于运营方信息）
-3. `site/codemao-server.js` 中的域名白名单（CORS / 站点地址）
 4. GitHub 更新源里的 `OWNER/REPO` 占位符
 
 ### 关于「去硬编码」的边界
@@ -386,9 +376,7 @@ codechat-extension/
 **服务端不在本仓库**：本项目配套的官网与 WebSocket 服务端是独立维护的私有项目；
 本仓库仅保证扩展侧可独立加载、可指向任意兼容服务端（见下方 Fork 说明）。
 
-**数据流**：扩展 ⇄ WebSocket ⇄ `codemao-server.js` ⇄ JSON 文件（`codemao_data/`）
-
-**身份体系**：`ccUid`（内部账号）+ `codechat_token`（HttpOnly，30 天）+ `pAssert`（PICKCAT 身份令牌，12 小时 HMAC）+ `bindSecret`（绑定密钥）
+**身份体系**：扩展持有一个 HttpOnly 会话 Cookie，以及一份有时效的身份令牌；二者均由服务端签发、扩展只负责携带。
 
 ---
 
