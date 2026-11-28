@@ -282,7 +282,7 @@
     // ===== ★ dev353：更新源管理（多源 fallback，可排序/启用禁用） =====
     var _US_DEFAULT = [
         { name: 'codechat', url: CC_SERVER + '/version.json', enabled: true },
-        { name: 'github', url: 'https://raw.githubusercontent.com/OWNER/REPO/main/extension/version.json', enabled: false }
+        { name: 'github', url: 'https://raw.githubusercontent.com/wxhwxhwxh123/codechat-extension/main/version.json', enabled: false }
     ];
     var _usList = [];
     function _usSave() {

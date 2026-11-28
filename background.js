@@ -4328,7 +4328,7 @@ function notifyImportantUpdate(data) {
      此机制只对【手动安装的 zip / 开源版】生效，且默认行为与原来完全一致。 */
 var _CC_UPDATE_SOURCES_DEFAULT = [
     { name: 'codechat', url: CC_SERVER + '/version.json', enabled: true },
-    { name: 'github', url: 'https://raw.githubusercontent.com/OWNER/REPO/main/extension/version.json', enabled: false }
+    { name: 'github', url: 'https://raw.githubusercontent.com/wxhwxhwxh123/codechat-extension/main/version.json', enabled: false }
 ];
 function _ccUpdateSources(cb) {
     try {
