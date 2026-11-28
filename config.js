@@ -27,7 +27,7 @@ var CC_SITE = CC_SERVER;
 var CC_DEFAULT_UPDATE_SOURCES = [
     CC_SERVER + '/version.json'
     /* 开源后如需 GitHub 作为备用更新源，取消下面一行注释并填入你的仓库：
-    , 'https://raw.githubusercontent.com/wxhwxhwxh123/codechat-extension/main/version.json' */
+    , 'https://raw.githubusercontent.com/qnczzmn/codechat-extension/main/version.json' */
 ];
 
 /* ══════════════════════════════════════════════════════════════════════════

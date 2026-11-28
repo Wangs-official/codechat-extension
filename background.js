@@ -970,7 +970,7 @@ function fetchOwnLevel(callback) {
 }
 
 var _dbgReason = ''; // ★ 诊断：记录本次状态上报的触发来源（会随 user_online 带给服务器，日志里就能看到每次状态变化到底是谁触发的）
-var _CC_BUILD = 'cc361'; // ★ 诊断：构建标记——服务端日志里出现它即证明扩展已重载为新版
+var _CC_BUILD = 'cc363'; // ★ 诊断：构建标记——服务端日志里出现它即证明扩展已重载为新版
 var _selfLevelFetching = false;
 /* ★ 2026-11-05：pickcat 登录态跟踪（与 shequ 的 sqAlive/cc_sq_logout 对称）。
    _ccPcKnown: true=上次读到 pickcat_session / false=上次读不到 / null=还没查过。
@@ -2287,6 +2287,7 @@ function _onboardScan(reqId, tabId, force, sendResponse) {
 
     if (force) {
         _pickcatAssertCache = null;                 /* ★ 不清这个，重新检测就是假的 */
+        _ccMintAt = 0;                              /* ★ dev363：放行「重新检测」时的同源断言节流 */
         _ccPAssert = '';
         try { chrome.storage.local.remove(['pc_identity', 'cc_passert']); } catch (e) {}
     }
@@ -2303,12 +2304,33 @@ function _onboardScan(reqId, tabId, force, sendResponse) {
         });
         /* ★ dev354：pickcat 身份改读【本地缓存的身份数据】（pickcat 页面内直连时写入），
            不再读取/外传 pickcat cookie。 */
+        /* ★★★★★ dev363【修「明明登录却显示未登录」】
+           原因：这里读的是 dev352 时期写的 cc_pc_local_identity，而 dev355+ 改成
+           由同源断言写 pc_identity（含 identity），该键再也没人写 ⇒ PICKCAT 永远判未登录。
+           现在：① 先读 pc_identity.identity（新链路）② 兼容旧键 ③ 都没有就在
+           pickcat 标签页内同源断言一次（服务端已不再代查）。 */
         var pPc = new Promise(function (res) {
+            function fromIdn(idn) {
+                if (!idn || !idn.uuid) return null;
+                return {
+                    uuid: String(idn.uuid),
+                    username: String(idn.username || ''),
+                    avatar: String(idn.avatar || ''),
+                    level: Number(idn.level) || 0,
+                    sourceUserId: idn.sourceUserId ? String(idn.sourceUserId) : ''
+                };
+            }
             try {
-                chrome.storage.local.get(['cc_pc_local_identity'], function (r) {
-                    var d = (r && r.cc_pc_local_identity);
-                    if (!d || !d.uuid || (Date.now() - (d.at || 0) > 3600000)) { res(null); return; }
-                    res(d);
+                chrome.storage.local.get(['pc_identity', 'cc_pc_local_identity'], function (r) {
+                    var pi = r && r.pc_identity;
+                    var cached = fromIdn(pi && pi.identity) || fromIdn(r && r.cc_pc_local_identity);
+                    if (cached) return res(cached);
+                    try {
+                        _ccMintAssert(function (ok) {
+                            if (ok && _ccMe && _ccMe.identity) return res(fromIdn(_ccMe.identity));
+                            res(null);
+                        });
+                    } catch (e2) { res(null); }
                 });
             } catch (e) { res(null); }
         });
@@ -2366,7 +2388,7 @@ function _onboardScan(reqId, tabId, force, sendResponse) {
                         ok: true,
                         phase: merged ? 'matched' : ((sqLive || pc) ? 'partial' : 'none'),
                         shequ: { loggedIn: sqLive, nickname: (sq && sq.nickname) || (localSq && localSq.nickname) || '', avatar: (sq && sq.avatar) || (localSq && localSq.avatar) || '', uid: (sq && sq.uid) || (localSq && localSq.id) || '' },
-                        pickcat: { loggedIn: !!pc, nickname: (pc && pc.nickname) || '', avatar: (pc && pc.avatar) || '', uuid: (pc && pc.uuid) || '' },
+                        pickcat: { loggedIn: !!(pc || pcIdent), nickname: (pc && pc.nickname) || (pcIdent && pcIdent.username) || '', avatar: (pc && pc.avatar) || (pcIdent && pcIdent.avatar) || '', uuid: (pc && pc.uuid) || (pcIdent && pcIdent.uuid) || '' },
                         matched: merged,
                         ccUid: String(d.ccUid),
                         reason: merged ? '' : (sqLive && pc ? 'not-merged' : 'one-missing'),
@@ -2375,10 +2397,19 @@ function _onboardScan(reqId, tabId, force, sendResponse) {
                     /* 与 GRANT_SITE_AUTO / autoCheckDualIdentity 保持一致：落身份缓存 + 写官网 cookie */
                     _ccPAssert = d.pAssert || _ccPAssert;
                     _ccMe = { ccUid: d.ccUid, providers: d.providers, caps: d.caps };
+                    /* ★ dev363：绝不能把 pc_identity 覆盖成「没有 identity」的对象——
+                       那会让之后所有读身份的地方都判成未登录（本次 bug 的第二根因）。 */
                     try {
-                        chrome.storage.local.set({
-                            cc_passert: d.pAssert || '', cc_passert_at: Date.now(),
-                            pc_identity: { ccUid: d.ccUid, providers: d.providers, caps: d.caps, fetchedAt: Date.now() }
+                        chrome.storage.local.get(['pc_identity'], function (rr) {
+                            var _prev = (rr && rr.pc_identity) || {};
+                            var _idn = _prev.identity || (pcIdent ? {
+                                uuid: pcIdent.uuid, username: pcIdent.username, avatar: pcIdent.avatar,
+                                level: pcIdent.level, sourceUserId: pcIdent.sourceUserId
+                            } : null);
+                            var _obj = { ccUid: d.ccUid, identity: _idn, providers: d.providers, caps: d.caps, fetchedAt: Date.now() };
+                            if (_prev.showLink != null) _obj.showLink = _prev.showLink;
+                            if (_prev.shequBound != null) _obj.shequBound = _prev.shequBound;
+                            chrome.storage.local.set({ cc_passert: d.pAssert || '', cc_passert_at: Date.now(), pc_identity: _obj });
                         });
                     } catch (e) {}
                     /* 先等官网 cookie 落盘再回执：否则页面立刻 GET 个人主页会被判未登录。
@@ -4328,7 +4359,7 @@ function notifyImportantUpdate(data) {
      此机制只对【手动安装的 zip / 开源版】生效，且默认行为与原来完全一致。 */
 var _CC_UPDATE_SOURCES_DEFAULT = [
     { name: 'codechat', url: CC_SERVER + '/version.json', enabled: true },
-    { name: 'github', url: 'https://raw.githubusercontent.com/wxhwxhwxh123/codechat-extension/main/version.json', enabled: false }
+    { name: 'github', url: 'https://raw.githubusercontent.com/qnczzmn/codechat-extension/main/version.json', enabled: false }
 ];
 function _ccUpdateSources(cb) {
     try {
